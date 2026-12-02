@@ -1,0 +1,691 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>婚禮管理後台</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+  <link
+    href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  >
+
+  <!-- 後台 CSS -->
+  <link rel="stylesheet" href="admin.css">
+
+</head>
+
+<body>
+
+  <!-- =========================================
+       01. 登入畫面
+  ========================================= -->
+
+  <section id="loginSection" class="login-section">
+
+    <div class="login-card">
+
+      <p class="login-subtitle">WEDDING MANAGEMENT</p>
+
+      <h1>婚禮管理後台</h1>
+
+      <p class="login-description">
+        歡迎回來，請登入管理您的婚禮資訊
+      </p>
+
+      <form id="loginForm">
+
+        <label for="email">電子郵件</label>
+
+        <input
+          type="email"
+          id="email"
+          placeholder="請輸入 Email"
+          required
+        >
+
+        <label for="password">密碼</label>
+
+        <input
+          type="password"
+          id="password"
+          placeholder="請輸入密碼"
+          required
+        >
+
+        <button type="submit" id="loginButton">
+          登入管理後台
+        </button>
+
+        <p id="loginMessage" aria-live="polite"></p>
+
+      </form>
+
+    </div>
+
+  </section>
+
+
+  <!-- =========================================
+       02. 管理後台首頁
+  ========================================= -->
+
+  <section id="dashboardSection" class="dashboard-section" hidden>
+
+    <!-- 左側導覽列 -->
+    <aside class="sidebar">
+
+      <div class="sidebar-logo">
+
+        <span>W</span>
+
+        <div>
+          <h2>Wedding</h2>
+          <p>Management</p>
+        </div>
+
+      </div>
+
+      <nav>
+        <a href="#overview" class="active">總覽 Overview</a>
+        <a href="#guests">RSVP 回覆紀錄</a>
+        <a href="seating.html">婚宴座位安排</a>
+      </nav>
+
+      <button
+        type="button"
+        id="logoutButton"
+        class="logout-button"
+      >
+        登出帳號
+      </button>
+
+    </aside>
+
+
+    <!-- =========================================
+         03. 主要內容
+    ========================================= -->
+
+    <main class="dashboard-main">
+
+
+      <!-- 後台標題 -->
+      <header class="dashboard-header">
+
+        <div>
+          <p>WEDDING MANAGEMENT</p>
+          <h1>婚禮管理總覽</h1>
+        </div>
+
+        <span id="userEmail"></span>
+
+      </header>
+
+
+      <!-- =========================================
+           04. 我的婚禮列表
+      ========================================= -->
+
+      <section
+        id="weddingPickerSection"
+        class="wedding-picker-section"
+        hidden
+      >
+
+        <div class="section-heading">
+
+          <div>
+            <p>MY WEDDINGS</p>
+            <h2>我的婚禮</h2>
+          </div>
+
+          <button type="button" id="addWeddingButton">
+            + 新增婚禮
+          </button>
+
+        </div>
+
+
+        <!-- 婚禮卡片列表 -->
+        <div
+          id="weddingList"
+          class="wedding-list"
+        ></div>
+
+
+        <!-- 新增婚禮表單 -->
+        <form
+          id="createWeddingForm"
+          class="create-wedding-form"
+          hidden
+        >
+
+          <h3>建立新的婚禮</h3>
+
+          <label for="newWeddingName">
+            婚禮名稱
+          </label>
+
+          <input
+            type="text"
+            id="newWeddingName"
+            maxlength="100"
+            placeholder="例如：王曉明 & 徐小美"
+            required
+          >
+
+
+          <label for="newWeddingDate">
+            婚禮日期
+          </label>
+
+          <input
+            type="date"
+            id="newWeddingDate"
+            required
+          >
+
+
+          <label for="newWeddingCapacity">
+            每桌預設容納人數
+          </label>
+
+          <input
+            type="number"
+            id="newWeddingCapacity"
+            min="1"
+            max="30"
+            value="10"
+            required
+          >
+
+
+          <p
+            id="createWeddingMessage"
+            aria-live="polite"
+          ></p>
+
+
+          <div class="create-wedding-actions">
+
+            <button
+              type="button"
+              id="cancelCreateWeddingButton"
+            >
+              取消
+            </button>
+
+            <button
+              type="submit"
+              id="saveWeddingButton"
+            >
+              建立婚禮
+            </button>
+
+          </div>
+
+        </form>
+
+      </section>
+
+
+      <!-- =========================================
+           05. 目前選取的婚禮
+      ========================================= -->
+
+      <div
+        id="selectedWeddingBar"
+        class="selected-wedding-bar"
+        hidden
+      >
+
+        <div>
+
+          <p>目前管理的婚禮</p>
+
+          <strong id="selectedWeddingName"></strong>
+
+        </div>
+
+        <button
+          type="button"
+          id="switchWeddingButton"
+        >
+          切換婚禮
+        </button>
+
+      </div>
+
+
+      <!-- =========================================
+           06. 選擇婚禮後才顯示的管理內容
+      ========================================= -->
+
+      <section id="weddingWorkspace" hidden>
+
+
+        <!-- 統計卡片 -->
+        <section
+          id="overview"
+          class="statistics"
+        >
+
+          <div class="stat-card">
+
+            <p>出席人數</p>
+
+            <h2 id="attendingCount">0</h2>
+
+            <span>ATTENDING</span>
+
+          </div>
+
+
+          <div class="stat-card">
+
+            <p>不克出席</p>
+
+            <h2 id="declinedCount">0</h2>
+
+            <span>DECLINED</span>
+
+          </div>
+
+
+          <div class="stat-card">
+
+            <p>葷食人數</p>
+
+            <h2 id="meatCount">0</h2>
+
+            <span>MEAT</span>
+
+          </div>
+
+
+          <div class="stat-card">
+
+            <p>素食人數</p>
+
+            <h2 id="vegetarianCount">0</h2>
+
+            <span>VEGETARIAN</span>
+
+          </div>
+
+
+
+          <div class="stat-card">
+
+            <p>兒童椅張數</p>
+
+            <h2 id="childChairTotal">0</h2>
+
+            <span>CHILD CHAIRS</span>
+
+          </div>
+
+
+          <div class="stat-card">
+
+            <p>紙本喜帖（郵寄／親送）</p>
+
+            <h2 id="paperTotal">0</h2>
+
+            <span>PAPER INVITES</span>
+
+          </div>
+
+          <div class="stat-card">
+
+            <p>總回覆筆數</p>
+
+            <h2 id="totalResponseCount">0</h2>
+
+            <span>TOTAL RESPONSES</span>
+
+          </div>
+
+        </section>
+
+
+        <!-- =========================================
+             07. 賓客資料管理
+        ========================================= -->
+
+        <section
+          id="guests"
+          class="guest-section"
+        >
+
+          <div class="section-heading">
+
+            <div>
+              <p>GUEST MANAGEMENT</p>
+              <h2>賓客回覆紀錄</h2>
+            </div>
+
+            <button
+              type="button"
+              id="refreshButton"
+            >
+              重新整理
+            </button>
+
+          </div>
+
+
+          <!-- 搜尋與篩選 -->
+<div class="search-box">
+
+  <input
+    type="text"
+    id="guestSearch"
+    placeholder="搜尋賓客姓名..."
+  >
+
+  <select id="statusFilter">
+    <option value="all">全部賓客</option>
+    <option value="出席">出席</option>
+    <option value="不克出席">不克出席</option>
+  </select>
+
+  <select id="dietFilter">
+    <option value="all">全部餐點</option>
+    <option value="meat">葷食</option>
+    <option value="vegetarian">素食</option>
+  </select>
+
+  <!-- 兒童椅篩選 -->
+<select id="childChairFilter">
+  <option value="all">全部兒童椅</option>
+  <option value="need">需要兒童椅</option>
+</select>
+
+<!-- 紙本喜帖篩選 -->
+<select id="paperFilter">
+  <option value="all">全部紙本喜帖</option>
+  <option value="郵寄">郵寄</option>
+  <option value="親送">親送</option>
+</select>
+
+  <select id="sortFilter">
+    <option value="newest">最新回覆</option>
+    <option value="oldest">最早回覆</option>
+  </select>
+
+  <button
+    type="button"
+    id="clearFilterButton"
+  >
+    清除篩選
+  </button>
+
+</div>
+          <!-- 資料操作 -->
+          <div class="table-toolbar">
+
+            <span id="resultCount"></span>
+
+            <div class="table-toolbar-actions">
+
+              <button
+                type="button"
+                id="exportButton"
+              >
+                匯出 Excel
+              </button>
+
+
+            </div>
+
+          </div>
+
+
+          <!-- 賓客表格 -->
+          <div class="guest-table-wrapper">
+
+            <table>
+
+              <thead>
+
+                <tr>
+                  <th>姓名</th>
+                  <th>出席狀態</th>
+                  <th>人數</th>
+                  <th>葷食 / 素食</th>
+                  <th>兒童椅</th>
+                  <th>紙本喜帖</th>
+                  <th>郵寄地址</th>
+                  <th>其他協助</th>
+                  <th>留言</th>
+                  <th>上傳時間</th>
+                  <th>操作</th>
+                </tr>
+
+              </thead>
+
+
+              <tbody id="guestTableBody">
+
+                <tr>
+                  <td colspan="11" class="table-message">
+                    尚未載入資料
+                  </td>
+                </tr>
+
+              </tbody>
+
+            </table>
+
+          </div>
+
+        </section>
+
+      </section>
+      <!-- weddingWorkspace 結束 -->
+
+
+    </main>
+
+  </section>
+
+
+  
+<!-- =========================================
+     08. RSVP 編輯視窗
+========================================= -->
+
+<div
+  id="rsvpEditModal"
+  class="rsvp-edit-modal"
+  hidden
+>
+  <div class="rsvp-edit-card">
+
+    <div class="section-heading">
+      <div>
+        <p>EDIT RSVP</p>
+        <h2>修改賓客回覆</h2>
+      </div>
+
+      <button type="button" id="closeRsvpEditButton">✕</button>
+    </div>
+
+    <form id="rsvpEditForm">
+
+      <input type="hidden" id="editRsvpId">
+
+      <label for="editRsvpName">聯絡人姓名</label>
+      <input
+        type="text"
+        id="editRsvpName"
+        maxlength="50"
+        required
+      >
+
+      <label for="editRsvpStatus">出席狀態</label>
+      <select id="editRsvpStatus" required>
+        <option value="出席">出席</option>
+        <option value="不克出席">不克出席</option>
+      </select>
+
+      <!-- 出席者專屬欄位 -->
+      <div id="editRsvpAttendingFields">
+
+        <label for="editRsvpGuestSide">親友分類</label>
+        <select id="editRsvpGuestSide" required>
+          <option value="">請選擇</option>
+          <option value="男方親友">男方親友</option>
+          <option value="女方親友">女方親友</option>
+          <option value="雙方共同朋友">雙方共同朋友</option>
+        </select>
+
+        <!-- 餐點人數 -->
+        <div id="editRsvpDietFields" class="edit-rsvp-group">
+
+          <label for="editRsvpCount">出席總人數</label>
+          <input
+            type="number"
+            id="editRsvpCount"
+            min="1"
+            max="100"
+            required
+          >
+
+          <label for="editRsvpMeat">葷食人數</label>
+          <input
+            type="number"
+            id="editRsvpMeat"
+            min="0"
+            max="100"
+            required
+          >
+
+          <label for="editRsvpVegetarian">素食人數</label>
+          <input
+            type="number"
+            id="editRsvpVegetarian"
+            min="0"
+            max="100"
+            required
+          >
+
+          <p id="editRsvpDietMessage" aria-live="polite"></p>
+
+        </div>
+
+        <!-- 兒童椅 -->
+        <div class="edit-rsvp-group">
+
+          <label for="editRsvpChildChairCount">兒童椅數量</label>
+          <input
+            type="number"
+            id="editRsvpChildChairCount"
+            min="0"
+            max="5"
+            value="0"
+            required
+          >
+
+        </div>
+
+        <!-- 其他協助 -->
+        <div class="edit-rsvp-group">
+
+          <label for="editRsvpSpecialNeedsNote">其他協助</label>
+          <textarea
+            id="editRsvpSpecialNeedsNote"
+            maxlength="500"
+            rows="3"
+          ></textarea>
+
+        </div>
+
+        <!-- 紙本喜帖 -->
+        <div class="edit-rsvp-group">
+
+          <label for="editRsvpPaperInvitation">紙本喜帖</label>
+          <select id="editRsvpPaperInvitation" required>
+            <option value="不需要">不需要</option>
+            <option value="需要">需要</option>
+          </select>
+
+          <div id="editRsvpPaperDeliveryFields" hidden>
+
+            <label for="editRsvpPaperDelivery">收取方式</label>
+            <select id="editRsvpPaperDelivery">
+              <option value="">請選擇</option>
+              <option value="郵寄">郵寄</option>
+              <option value="親送">親送</option>
+            </select>
+
+            <div id="editRsvpMailingAddressField" hidden>
+
+              <label for="editRsvpMailingAddress">郵寄地址</label>
+              <textarea
+                id="editRsvpMailingAddress"
+                maxlength="300"
+                rows="3"
+              ></textarea>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      </div>
+
+      <!-- 備註 -->
+      <label for="editRsvpNote">備註</label>
+      <textarea
+        id="editRsvpNote"
+        maxlength="500"
+        rows="4"
+      ></textarea>
+
+      <p id="editRsvpMessage" aria-live="polite"></p>
+
+      <div class="rsvp-edit-actions">
+
+        <button type="button" id="cancelRsvpEditButton">
+          取消
+        </button>
+
+        <button type="submit" id="saveRsvpEditButton">
+          儲存修改
+        </button>
+
+      </div>
+
+    </form>
+
+  </div>
+</div>
+
+
+  <!-- =========================================
+       09. 外部套件
+  ========================================= -->
+
+  <!-- Excel 匯出套件 -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <!-- Supabase JavaScript -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- 後台 JS -->
+  <script src="admin.js"></script>
+
+</body>
+
+</html>

@@ -1,0 +1,1325 @@
+
+/* =========================================
+   01. 全域設定
+========================================= */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --bg: #F7F3ED;
+  --sidebar: #F0E9DF;
+  --card: #FFFFFF;
+  --primary: #806653;
+  --primary-dark: #624B3D;
+  --text: #493A32;
+  --muted: #A39487;
+  --border: #E9E0D6;
+  --accent: #D9C5AF;
+
+  --success-bg: #EAF1E9;
+  --success-text: #587457;
+  --danger-bg: #F7EAE6;
+  --danger-text: #A46659;
+}
+
+body {
+  font-family: "Noto Sans TC", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.7;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+
+/* =========================================
+   02. 登入畫面
+========================================= */
+
+.login-section {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 15% 20%, #EDE2D4 0, transparent 35%),
+    radial-gradient(circle at 85% 80%, #E8DCCF 0, transparent 35%),
+    var(--bg);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 48px 40px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 12px 40px rgba(91, 68, 49, 0.08);
+}
+
+.login-subtitle {
+  color: var(--primary);
+  font-size: 11px;
+  letter-spacing: 3px;
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.login-card h1 {
+  font-family: "Noto Serif TC", serif;
+  font-size: 28px;
+  font-weight: 500;
+  text-align: center;
+  letter-spacing: 3px;
+}
+
+.login-description {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  margin: 12px 0 32px;
+}
+
+#loginForm {
+  display: flex;
+  flex-direction: column;
+}
+
+#loginForm label {
+  font-size: 13px;
+  margin-bottom: 7px;
+}
+
+#loginForm input {
+  height: 46px;
+  padding: 0 14px;
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  font-size: 14px;
+  background: #FCFAF7;
+}
+
+#loginForm input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(128, 102, 83, 0.12);
+}
+
+#loginForm button {
+  height: 48px;
+  margin-top: 8px;
+  border: none;
+  border-radius: 8px;
+  background: var(--primary);
+  color: white;
+  font-size: 14px;
+  letter-spacing: 2px;
+  transition: 0.3s;
+}
+
+#loginForm button:hover {
+  background: var(--primary-dark);
+}
+
+#loginMessage {
+  margin-top: 15px;
+  font-size: 13px;
+  text-align: center;
+}
+
+
+/* =========================================
+   03. 管理後台整體
+========================================= */
+
+.dashboard-section:not([hidden]) {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 245px minmax(0, 1fr);
+}
+
+
+/* =========================================
+   04. 左側導覽列
+========================================= */
+
+.sidebar {
+  background: var(--sidebar);
+  padding: 35px 22px;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+}
+
+.sidebar-logo {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 0 10px 40px;
+}
+
+.sidebar-logo > span {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--primary);
+  border-radius: 50%;
+  color: var(--primary);
+  font-family: "Noto Serif TC", serif;
+  font-size: 22px;
+}
+
+.sidebar-logo h2 {
+  font-family: "Noto Serif TC", serif;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.sidebar-logo p {
+  font-size: 10px;
+  letter-spacing: 2px;
+  color: var(--muted);
+}
+
+.sidebar nav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sidebar nav a {
+  text-decoration: none;
+  color: #79685B;
+  padding: 13px 15px;
+  border-radius: 8px;
+  font-size: 13px;
+  transition: 0.3s;
+}
+
+.sidebar nav a:hover,
+.sidebar nav a.active {
+  background: #DFD0BF;
+  color: var(--primary-dark);
+}
+
+.logout-button {
+  margin-top: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+  transition: 0.3s;
+}
+
+.logout-button:hover {
+  background: white;
+}
+
+
+/* =========================================
+   05. 主要內容區
+========================================= */
+
+.dashboard-main {
+  min-width: 0;
+  padding: 45px 50px;
+}
+
+.dashboard-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 38px;
+}
+
+.dashboard-header > div > p,
+.section-heading > div > p {
+  color: var(--primary);
+  font-size: 10px;
+  letter-spacing: 3px;
+  margin-bottom: 5px;
+}
+
+.dashboard-header h1 {
+  font-family: "Noto Serif TC", serif;
+  font-size: 28px;
+  font-weight: 500;
+}
+
+#userEmail {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+
+/* =========================================
+   06. 統計卡片
+========================================= */
+
+.statistics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin-bottom: 42px;
+}
+
+.stat-card {
+  background: var(--card);
+  padding: 25px 23px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  transition: 0.3s;
+}
+
+.stat-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 20px rgba(91, 68, 49, 0.06);
+}
+
+.stat-card p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.stat-card h2 {
+  font-family: "Noto Serif TC", serif;
+  font-size: 34px;
+  font-weight: 500;
+  margin: 10px 0 3px;
+}
+
+.stat-card span {
+  color: var(--accent);
+  font-size: 9px;
+  letter-spacing: 2px;
+}
+
+
+/* =========================================
+   07. 賓客管理
+========================================= */
+
+.guest-section {
+  min-width: 0;
+  background: var(--card);
+  padding: 30px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 25px;
+}
+
+.section-heading h2 {
+  font-family: "Noto Serif TC", serif;
+  font-size: 21px;
+  font-weight: 500;
+}
+
+#refreshButton,
+#clearFilterButton,
+#exportButton {
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #FCFAF7;
+  color: var(--primary);
+  font-size: 13px;
+  transition: 0.3s;
+}
+
+#refreshButton:hover,
+#clearFilterButton:hover,
+#exportButton:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+}
+
+
+/* =========================================
+   08. 搜尋與篩選
+========================================= */
+
+.search-box {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.5fr) repeat(3, minmax(120px, 1fr)) auto;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+#guestSearch,
+#statusFilter,
+#dietFilter,
+#childChairFilter,
+#paperFilter,
+#sortFilter {
+  width: 100%;
+  min-width: 0;
+  height: 43px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #FCFAF7;
+  color: var(--primary);
+  font-size: 13px;
+  outline: none;
+}
+
+/* 兒童椅與紙本喜帖：統一篩選選單樣式 */
+#childChairFilter,
+#paperFilter {
+  min-width: 135px;
+  background-color: #F5EEE6;
+  border-color: #E2D4C5;
+  color: #624B3D;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+#childChairFilter:focus,
+#paperFilter:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(128, 102, 83, 0.12);
+}
+
+#guestSearch::placeholder {
+  color: #A99A8D;
+}
+
+#guestSearch:focus,
+#statusFilter:focus,
+#dietFilter:focus,
+#sortFilter:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(152, 116, 93, 0.12);
+}
+
+#guestSearch,
+#statusFilter,
+#dietFilter,
+#sortFilter,
+#clearFilterButton {
+  -webkit-tap-highlight-color: transparent;
+}
+
+
+/* =========================================
+   09. 表格工具列
+========================================= */
+
+.table-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 15px;
+}
+
+#resultCount {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+
+/* =========================================
+   10. 賓客表格
+========================================= */
+
+.guest-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+thead {
+  background: #F7F3ED;
+}
+
+th {
+  color: var(--primary);
+  font-weight: 500;
+  text-align: left;
+  padding: 15px;
+}
+
+td {
+  padding: 16px 15px;
+  border-bottom: 1px solid var(--border);
+  color: #75675D;
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+tbody tr:hover {
+  background: #FCFAF7;
+}
+
+
+/* =========================================
+   11. 出席狀態與餐點標籤
+========================================= */
+
+.status-badge,
+.diet-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.status-attending {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.status-declined {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.diet-meat {
+  background: #F4EDE4;
+  color: #896A4E;
+}
+
+.diet-vegetarian {
+  background: #EAF1E9;
+  color: #587457;
+}
+
+
+/* =========================================
+   12. 留言與時間
+========================================= */
+
+.note-cell {
+  min-width: 180px;
+  max-width: 280px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  vertical-align: top;
+}
+
+.note-content {
+  max-height: 4.8em;
+  overflow: hidden;
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.note-content.expanded {
+  max-height: none;
+}
+
+.note-toggle {
+  margin-top: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #98745D;
+  font-size: 12px;
+}
+
+.note-toggle:hover {
+  color: #684936;
+  text-decoration: underline;
+}
+
+.time-cell {
+  min-width: 150px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+
+/* =========================================
+   13. 載入與空資料提示
+========================================= */
+
+.table-message {
+  padding: 30px 15px;
+  text-align: center;
+  color: var(--muted);
+}
+
+
+/* =========================================
+   14. RWD 平板版
+========================================= */
+
+@media (max-width: 1200px) {
+
+  .dashboard-main {
+    padding: 35px 25px;
+  }
+
+  .statistics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .search-box {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+}
+
+
+/* =========================================
+   15. RWD 手機版
+========================================= */
+
+@media (max-width: 650px) {
+
+  .dashboard-section:not([hidden]) {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    padding: 15px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-logo {
+    padding-bottom: 15px;
+  }
+
+  .sidebar nav {
+    flex-direction: row;
+  }
+
+  .sidebar nav a {
+    flex: 1;
+    text-align: center;
+    padding: 10px 5px;
+    font-size: 11px;
+  }
+
+  .logout-button {
+    margin-top: 15px;
+  }
+
+  .dashboard-main {
+    padding: 25px 12px;
+  }
+
+  .dashboard-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 25px;
+  }
+
+  .dashboard-header h1 {
+    font-size: 23px;
+  }
+
+  .statistics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 25px;
+  }
+
+  .stat-card {
+    padding: 18px 15px;
+  }
+
+  .stat-card h2 {
+    font-size: 28px;
+  }
+
+  .stat-card p {
+    font-size: 12px;
+  }
+
+  .guest-section {
+    padding: 18px 12px;
+  }
+
+  .section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .section-heading h2 {
+    font-size: 18px;
+  }
+
+  #refreshButton {
+    width: 100%;
+  }
+
+  .search-box {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  #guestSearch,
+#statusFilter,
+#dietFilter,
+#childChairFilter,
+#paperFilter,
+#sortFilter,
+#clearFilterButton {
+  width: 100%;
+  height: 45px;
+}
+
+  .table-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  #exportButton {
+    width: 100%;
+  }
+
+  .guest-table-wrapper {
+    border-radius: 8px;
+  }
+
+}
+
+
+/* =========================================
+   16. 通用設定
+========================================= */
+
+[hidden] {
+  display: none !important;
+}
+
+/* =========================================
+   餐點分配標籤
+========================================= */
+
+.diet-cell {
+  white-space: nowrap;
+}
+
+.diet-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  margin: 3px 4px 3px 0;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+/* 葷食：奶茶色 */
+.diet-meat {
+  background: #f2e6d8;
+  color: #80634c;
+  border: 1px solid #e6d4c1;
+}
+
+/* 素食：鼠尾草綠 */
+.diet-vegetarian {
+  background: #e8eee5;
+  color: #63775e;
+  border: 1px solid #d5e1d0;
+}
+/* =========================================
+   賓客拖曳分桌效果
+========================================= */
+
+/* 正在拖曳的賓客 */
+#individualGuestTableBody tr.dragging {
+  opacity: 0.4;
+  background-color: #f5eee8;
+}
+
+/* 桌次拖曳放置區 */
+#tableManagementBody tr {
+  transition: background-color 0.2s ease;
+}
+
+/* 滑鼠拖曳經過桌次時 */
+#tableManagementBody tr.drag-over {
+  background-color: #f5eee8;
+  outline: 2px dashed #b99b83;
+  outline-offset: -2px;
+}
+/* 賓客列顯示可拖曳提示 */
+#individualGuestTableBody tr {
+  cursor: grab;
+}
+
+#individualGuestTableBody tr:active {
+  cursor: grabbing;
+}
+
+/* 桌次列顯示可放置提示 */
+#tableManagementBody tr {
+  cursor: pointer;
+}
+/* 桌次列：提示可以放置賓客 */
+#tableManagementBody tr {
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+/* 滑鼠拖曳到桌次上方 */
+#tableManagementBody tr.drag-over {
+  background-color: #f5eee8;
+  outline: 2px dashed #b99b83;
+  outline-offset: -2px;
+}
+
+/* 提示文字 */
+#tableManagementBody tr td:last-child::after {
+  content: "可拖曳賓客至此桌";
+  display: block;
+  font-size: 12px;
+  color: #a58b76;
+  margin-top: 4px;
+}
+/* =========================================
+   婚宴座位安排：左右分欄
+========================================= */
+
+.seating-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+/* 左側：賓客名單 */
+#guestList {
+  order: 1;
+}
+
+#tableManagement {
+  order: 2;
+}
+/* 表格內容太寬時，可在區塊內左右捲動 */
+.seating-layout .guest-table-wrapper {
+  overflow-x: auto;
+}
+
+/* 桌次是拖曳放置區 */
+#tableManagementBody tr {
+  cursor: default;
+  transition: background-color 0.2s ease;
+}
+
+#tableManagementBody tr.drag-over {
+  background-color: #f5eee8;
+  outline: 2px dashed #b99b83;
+  outline-offset: -2px;
+}
+
+/* 不再顯示之前多餘的提示文字 */
+#tableManagementBody tr td:last-child::after {
+  content: none;
+}
+
+/* 手機和平板改回上下排列 */
+@media (max-width: 900px) {
+  .seating-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================
+   17. RSVP 編輯視窗
+========================================= */
+
+/* 背景遮罩 */
+.rsvp-edit-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+
+  display: flex;
+  justify-content: center;
+  align-items: center;
+
+  padding: 20px;
+  background: rgba(45, 35, 29, 0.45);
+  backdrop-filter: blur(3px);
+}
+
+/* 編輯視窗 */
+.rsvp-edit-card {
+  width: 100%;
+  max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
+
+  padding: 30px;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+
+  box-shadow: 0 15px 50px rgba(45, 35, 29, 0.18);
+}
+
+/* 標題區 */
+.rsvp-edit-card .section-heading {
+  margin-bottom: 25px;
+}
+
+.rsvp-edit-card .section-heading h2 {
+  font-size: 22px;
+}
+
+/* 關閉按鈕 */
+#closeRsvpEditButton {
+  width: 34px;
+  height: 34px;
+
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: #FCFAF7;
+  color: var(--primary);
+
+  font-size: 16px;
+}
+
+/* 表單排列 */
+#rsvpEditForm {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+#rsvpEditForm label {
+  margin-top: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#rsvpEditForm input,
+#rsvpEditForm select,
+#rsvpEditForm textarea {
+  width: 100%;
+  min-height: 43px;
+
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+
+  outline: none;
+  background: #FCFAF7;
+  color: var(--text);
+  font-size: 14px;
+}
+
+#rsvpEditForm textarea {
+  resize: vertical;
+  min-height: 90px;
+}
+
+#rsvpEditForm input:focus,
+#rsvpEditForm select:focus,
+#rsvpEditForm textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(128, 102, 83, 0.12);
+}
+
+/* 餐點提示 */
+#editRsvpDietMessage,
+#editRsvpMessage {
+  min-height: 22px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 底部按鈕 */
+.rsvp-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.rsvp-edit-actions button {
+  min-width: 100px;
+  padding: 11px 18px;
+  border-radius: 8px;
+  font-size: 13px;
+  transition: 0.2s;
+}
+
+#cancelRsvpEditButton {
+  border: 1px solid var(--border);
+  background: #FCFAF7;
+  color: var(--primary);
+}
+
+#cancelRsvpEditButton:hover {
+  background: var(--sidebar);
+}
+
+#saveRsvpEditButton {
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: white;
+}
+
+#saveRsvpEditButton:hover {
+  background: var(--primary-dark);
+}
+
+/* 手機版 */
+@media (max-width: 650px) {
+  .rsvp-edit-card {
+    padding: 22px 18px;
+  }
+
+  .rsvp-edit-actions {
+    flex-direction: column-reverse;
+  }
+
+  .rsvp-edit-actions button {
+    width: 100%;
+  }
+}
+.rsvp-edit-button {
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #FCFAF7;
+  color: var(--primary);
+  font-size: 12px;
+}
+
+.rsvp-edit-button:hover {
+  background: var(--primary);
+  color: white;
+}
+
+/* =========================================
+   18. 多婚禮管理列表
+========================================= */
+
+.wedding-picker-section {
+  margin-bottom: 35px;
+  padding: 30px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+#weddingPickerSection .section-heading {
+  align-items: center;
+}
+
+#addWeddingButton {
+  padding: 11px 18px;
+  border: 1px solid var(--primary);
+  border-radius: 8px;
+  background: var(--primary);
+  color: white;
+  font-size: 13px;
+  transition: 0.2s;
+}
+
+#addWeddingButton:hover {
+  background: var(--primary-dark);
+}
+
+.wedding-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.wedding-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #FCFAF7;
+  transition: 0.2s;
+}
+
+.wedding-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 5px 18px rgba(91, 68, 49, 0.06);
+}
+
+.wedding-card-info {
+  min-width: 0;
+}
+
+.wedding-card-info h3 {
+  font-family: "Noto Serif TC", serif;
+  font-size: 17px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.wedding-card-info p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.wedding-card button {
+  flex-shrink: 0;
+  padding: 9px 15px;
+  border: 1px solid var(--primary);
+  border-radius: 7px;
+  background: white;
+  color: var(--primary);
+  font-size: 12px;
+}
+
+.wedding-card button:hover {
+  background: var(--primary);
+  color: white;
+}
+
+.wedding-empty {
+  padding: 30px 15px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.create-wedding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 25px;
+  padding: 25px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #FCFAF7;
+}
+
+.create-wedding-form h3 {
+  margin-bottom: 8px;
+  font-family: "Noto Serif TC", serif;
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.create-wedding-form label {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.create-wedding-form input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  background: white;
+  color: var(--text);
+}
+
+.create-wedding-form input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(128, 102, 83, 0.12);
+}
+
+.create-wedding-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.create-wedding-actions button {
+  padding: 10px 18px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  color: var(--primary);
+}
+
+#createWeddingForm button[type="submit"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: white;
+}
+
+#createWeddingMessage {
+  min-height: 20px;
+  color: var(--danger-text);
+  font-size: 12px;
+}
+
+.selected-wedding-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 28px;
+  padding: 15px 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #F0E9DF;
+}
+
+.selected-wedding-bar p {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.selected-wedding-bar strong {
+  font-family: "Noto Serif TC", serif;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+#switchWeddingButton {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border: 1px solid var(--primary);
+  border-radius: 7px;
+  background: white;
+  color: var(--primary);
+  font-size: 12px;
+}
+
+#switchWeddingButton:hover {
+  background: var(--primary);
+  color: white;
+}
+
+@media (max-width: 800px) {
+
+  .wedding-list {
+    grid-template-columns: 1fr;
+  }
+
+}
+
+@media (max-width: 650px) {
+
+  .wedding-picker-section {
+    padding: 20px 15px;
+  }
+
+  .wedding-picker-section .section-heading {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  #addWeddingButton {
+    padding: 9px 12px;
+    white-space: nowrap;
+  }
+
+  .wedding-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .wedding-card button {
+    width: 100%;
+  }
+
+  .selected-wedding-bar {
+    align-items: flex-start;
+  }
+
+}
+
+/* =========================================
+   RSVP 編輯視窗新增欄位
+========================================= */
+
+#editRsvpAttendingFields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#editRsvpAttendingFields[hidden],
+#editRsvpPaperDeliveryFields[hidden],
+#editRsvpMailingAddressField[hidden] {
+  display: none !important;
+}
+
+.edit-rsvp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 14px;
+  border: 1px solid rgba(179, 148, 99, 0.25);
+  border-radius: 10px;
+  background: rgba(179, 148, 99, 0.05);
+}
+
+.edit-rsvp-group label {
+  margin-top: 4px;
+}
+
+.edit-rsvp-group p {
+  margin: 4px 0;
+}
+/* 兒童椅與紙本喜帖：淡奶油色 */
+#childChairFilter,
+#paperFilter {
+  min-width: 135px;
+  background-color: #FCFAF7;
+  border-color: #E9E0D6;
+  color: #806653;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* 點選時維持柔和效果 */
+#childChairFilter:focus,
+#paperFilter:focus {
+  background-color: #FBF8F4;
+  border-color: #CDBBA9;
+  box-shadow: 0 0 0 3px rgba(128, 102, 83, 0.07);
+}

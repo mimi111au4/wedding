@@ -1,0 +1,131 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>婚宴座位查詢</title>
+
+  <link rel="stylesheet" href="seat-lookup.css">
+</head>
+
+<body>
+
+  <main class="lookup-page">
+
+    <!-- 頁面標題 -->
+    <header class="lookup-header">
+      <p class="eyebrow">WEDDING SEAT LOOKUP</p>
+      <h1>婚宴座位查詢</h1>
+      <p>輸入您的姓名，查詢同行親友與座位資訊</p>
+    </header>
+
+
+    <!-- 姓名查詢區 -->
+    <section class="lookup-search">
+
+      <label for="guestName">
+  請輸入您回覆婚禮出席時填寫的姓名
+</label>
+
+<div class="search-input-group">
+  <input
+    type="text"
+    id="guestName"
+    placeholder="請輸入姓名"
+    maxlength="50"
+    autocomplete="name"
+  >
+
+  <button type="button" id="lookupButton">
+    查詢座位
+  </button>
+</div>
+
+      <p id="lookupMessage" class="lookup-message" aria-live="polite"></p>
+
+    </section>
+
+
+    <!-- 查詢結果 -->
+    <section id="lookupResult" class="lookup-result" hidden>
+
+      <div class="result-heading">
+        <div>
+          <p class="eyebrow">YOUR GROUP</p>
+          <h2>同行親友座位</h2>
+        </div>
+      </div>
+
+      <div id="groupGuestList" class="group-guest-list">
+        <!-- JavaScript 載入同行者 -->
+      </div>
+
+      <div class="map-heading">
+        <div>
+          <p class="eyebrow">VENUE MAP</p>
+          <h2>婚宴場地圖</h2>
+        </div>
+
+        <button type="button" id="focusMyTableButton">
+          前往我的桌位
+        </button>
+      </div>
+
+      <p class="map-description">
+        已為您標示同行親友的桌位，您可以縮放或移動地圖。
+      </p>
+
+
+      <!-- 地圖縮放控制 -->
+      <div class="map-controls">
+
+        <button type="button" id="zoomOutButton" aria-label="縮小地圖">
+          −
+        </button>
+
+        <span id="zoomLabel">100%</span>
+
+        <button type="button" id="zoomInButton" aria-label="放大地圖">
+          +
+        </button>
+
+        <button type="button" id="resetMapButton">
+          重設地圖
+        </button>
+
+      </div>
+
+
+      <!-- 婚宴場地圖 -->
+      <div id="floorViewport" class="floor-viewport">
+
+        <div id="floorCanvas" class="floor-canvas">
+
+          <!-- 舞台、入口、走道、桌位由 JavaScript 動態產生 -->
+
+        </div>
+
+      </div>
+
+      <p class="map-tip">
+        手機可以用雙指縮放；電腦可以使用滑鼠滾輪縮放地圖。
+      </p>
+
+    </section>
+
+
+    <!-- 頁尾 -->
+    <footer class="lookup-footer">
+      <p>期待與您一同分享這份喜悅</p>
+    </footer>
+
+  </main>
+
+
+  <script src="seat-lookup.js"></script>
+
+</body>
+</html>
