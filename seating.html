@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>婚宴座位安排</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="seating.css">
+</head>
+
+<body>
+
+  <section id="loginSection" hidden>
+    <h2>請先登入婚禮管理後台</h2>
+    <a href="admin.html">前往登入</a>
+  </section>
+
+  <section id="seatingApp">
+
+    <header class="seating-header">
+      <div>
+        <p>WEDDING MANAGEMENT</p>
+        <h1>婚宴座位安排</h1>
+        <span>SEATING PLANNER</span>
+      </div>
+
+      <div class="header-actions">
+        <a href="admin.html">返回管理後台</a>
+        <button id="logoutButton" type="button">登出</button>
+      </div>
+    </header>
+
+    <main class="seating-main">
+
+      <section class="seating-summary">
+        <div>
+          <span>賓客總人數</span>
+          <strong id="totalGuests">0</strong>
+        </div>
+        <div>
+          <span>已分桌</span>
+          <strong id="assignedGuests">0</strong>
+        </div>
+        <div>
+          <span>尚未分桌</span>
+          <strong id="unassignedGuests">0</strong>
+        </div>
+        <div>
+          <span>桌次總數</span>
+          <strong id="totalTables">0</strong>
+        </div>
+      </section>
+
+      <section class="seating-workspace">
+
+        <aside class="guest-panel">
+
+          <div class="panel-heading">
+            <p>GUEST LIST</p>
+            <h2>待安排賓客</h2>
+          </div>
+
+          <button id="addGuestButton" type="button" class="add-guest-button">
+            ＋ 新增賓客（不經喜帖）
+          </button>
+
+          <input
+            type="text"
+            id="guestSearch"
+            placeholder="搜尋賓客姓名..."
+          >
+
+          <select id="dietFilter">
+            <option value="all">全部餐點</option>
+            <option value="meat">葷食</option>
+            <option value="vegetarian">素食</option>
+          </select>
+
+          <select id="categoryFilter">
+            <option value="all">全部類別</option>
+            <option value="none">未分類</option>
+          </select>
+
+          <div id="guestList">
+            <p>賓客資料尚未載入</p>
+          </div>
+
+        </aside>
+
+        <section class="floor-panel">
+
+          <div class="panel-heading">
+            <div>
+              <p>FLOOR PLAN</p>
+              <h2>婚宴場地配置</h2>
+            </div>
+          </div>
+
+          <div id="guideBar" class="guide-bar"></div>
+
+          <div class="floor-actions">
+
+            <div class="action-group">
+              <span class="action-group-label">① 先分桌（男方／女方 → 桌群組 → 一鍵安排）</span>
+
+              <button id="seatWizardButton" type="button">
+                ① 依親友分桌
+              </button>
+
+            </div>
+
+            <div class="action-group">
+              <span class="action-group-label">② 再排場地（加桌 → 整齊排列 → 舞台入口）</span>
+
+              <button id="addTableButton" type="button">
+                ＋ 新增圓桌
+              </button>
+
+              <button id="tidyTablesButton" type="button">
+                🧹 整齊排列桌次
+              </button>
+
+              <button id="addStageButton" type="button">
+                ＋ 新增舞台
+              </button>
+
+              <button id="addEntranceButton" type="button">
+                ＋ 新增入口
+              </button>
+
+              <button id="addAisleButton" type="button">
+                ＋ 新增通道
+              </button>
+            </div>
+
+            <div class="action-group">
+              <span class="action-group-label">③ 完成輸出</span>
+
+              <button id="printButton" type="button">
+                🖨 列印／PDF
+              </button>
+
+              <button id="exportCsvButton" type="button">
+                ⬇ 匯出名單
+              </button>
+            </div>
+
+          </div>
+
+          
+<div class="floor-toolbar">
+
+  <span class="toolbar-left">
+    <button id="undoButton" type="button" class="undo-inline" disabled>
+      ↶ 復原
+    </button>
+
+    <button id="deleteSelectedButton" type="button">
+      刪除選取物件
+    </button>
+
+    可拖曳調整位置（碰到其他物件會自動移到旁邊的空位）
+  </span>
+
+  <div class="zoom-controls">
+
+    <span id="saveStatus" class="save-status">
+      尚未儲存
+    </span>
+
+    <button id="saveFloorButton" type="button">
+      儲存配置
+    </button>
+
+    <button id="zoomOut" type="button">－</button>
+    <span id="zoomLevel">100%</span>
+    <button id="zoomIn" type="button">＋</button>
+    <button id="zoomFit" type="button">符合畫面</button>
+    <button id="zoomReset" type="button">100%</button>
+
+  </div>
+
+</div>
+
+
+          <div class="group-move" id="groupMove">
+            <strong>整組移動</strong>
+
+            <select id="groupMoveScope" aria-label="要移動的範圍">
+              <option value="tables">全部桌子</option>
+              <option value="all">全部物件（含舞台、入口、通道）</option>
+            </select>
+
+            <select id="groupMoveStep" aria-label="每次移動距離">
+              <option value="10">10 px</option>
+              <option value="30">30 px</option>
+              <option value="50" selected>50 px</option>
+              <option value="100">100 px</option>
+            </select>
+
+            <span class="group-move-pad">
+              <button type="button" data-dx="-1" data-dy="0" title="往左">←</button>
+              <button type="button" data-dx="0" data-dy="-1" title="往上">↑</button>
+              <button type="button" data-dx="0" data-dy="1" title="往下">↓</button>
+              <button type="button" data-dx="1" data-dy="0" title="往右">→</button>
+            </span>
+
+            <small>整組一起動，桌子之間的距離不變；可按「復原」</small>
+          </div>
+
+          
+<div class="aisle-controls" id="aisleControls" hidden>
+
+  <label for="aisleLength">
+    通道長度
+  </label>
+
+  <input
+    type="range"
+    id="aisleLength"
+    min="120"
+    max="600"
+    step="10"
+    value="260"
+  >
+
+  <span id="aisleLengthValue">260 px</span>
+
+  <button id="rotateAisleButton" type="button" hidden>
+    ↻ 轉成直的
+  </button>
+
+</div>
+
+
+          <div id="floorViewport">
+
+            <div id="floorCanvas">
+
+              <div class="floor-empty">
+                <p>婚宴場地</p>
+                <span>新增圓桌，開始安排賓客</span>
+              </div>
+
+            </div>
+
+          </div>
+
+          <div id="tableDetail" class="table-detail" hidden></div>
+
+          <div id="autoSeatModal" class="table-detail" hidden></div>
+
+          <div id="addGuestModal" class="table-detail" hidden></div>
+
+          <div id="seatWizardModal" class="table-detail" hidden></div>
+
+          <div id="rulesModal" class="table-detail" hidden></div>
+
+
+        </section>
+
+      </section>
+
+    </main>
+
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="seating.js"></script>
+
+</body>
+</html>

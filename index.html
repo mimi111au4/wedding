@@ -24,7 +24,6 @@
 
   <link rel="stylesheet" href="./style.css?v=5">
   <link rel="stylesheet" href="./style-v2.css?v=6">
-
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
@@ -146,6 +145,7 @@
        婚禮資訊
   ================================== -->
 
+  <div class="wave" style="--from:#f6efe4;--to:#fbf7f0" aria-hidden="true"></div>
   <section class="invite-section reveal" id="invite">
   <p class="section-eyebrow">WITH LOVE</p>
   <h2>誠摯邀請</h2>
@@ -163,7 +163,8 @@
   </div>
 </section>
 
-<section class="wedding-details" id="details">
+<div class="wave" style="--from:#fbf7f0;--to:#f3e8d8" aria-hidden="true"></div>
+  <section class="wedding-details" id="details">
 
     <div class="details-heading">
       <h2>婚禮資訊</h2>
@@ -247,26 +248,70 @@
 
 
   <!-- =================================
-       婚禮倒數
-  ================================== 
+       交通與停車
+  ================================== -->
 
+  <div class="wave" style="--from:#f8f1e6;--to:#f8f1e6" aria-hidden="true"></div>
+  <section class="info-section reveal" id="transport">
+    <p class="section-eyebrow">GETTING THERE</p>
+    <h2>交通與停車</h2>
+    <span class="couple-heading-line"></span>
+
+    <div class="info-grid">
+
+      <article class="info-card">
+        <span class="info-icon" aria-hidden="true">🚗</span>
+        <h3>自行開車</h3>
+        <p>導航請搜尋「玄饌海鮮宴會館」。<br>中午時段車位可能較緊，建議提早出發，並盡量與親友共乘。</p>
+      </article>
+
+      <article class="info-card">
+        <span class="info-icon" aria-hidden="true">🅿️</span>
+        <h3>停車資訊</h3>
+        <p>請依現場工作人員指引停車。<br>若附近停車位已滿，可停放於周邊停車場。</p>
+        <!-- ⚠ 請向會館確認停車場位置、車位數量與是否收費，再把上面這段改成實際資訊 -->
+      </article>
+
+      <article class="info-card">
+        <span class="info-icon" aria-hidden="true">🚕</span>
+        <h3>大眾運輸</h3>
+        <p>從臺南火車站可搭乘計程車或使用叫車軟體前往，建議預留 20 至 30 分鐘車程。</p>
+        <!-- ⚠ 車程時間為概估，請用 Google 地圖確認；若有公車路線或接駁車，可在此補充 -->
+      </article>
+
+    </div>
+
+    <div class="info-actions">
+      <a class="map-link" target="_blank" rel="noopener"
+        href="https://www.google.com/maps/search/?api=1&query=%E7%8E%84%E9%A5%8C%E6%B5%B7%E9%AE%AE%E5%AE%B4%E6%9C%83%E9%A4%A8%20%E8%87%BA%E5%8D%97%E5%B8%82%E5%AE%89%E5%B9%B3%E5%8D%80%E5%9F%8E%E5%B9%B3%E8%B7%AF1%E8%99%9F">Google 地圖導航</a>
+    </div>
+  </section>
+
+
+  <!-- =================================
+       當天流程
+  ================================== -->
+
+  <div class="wave" style="--from:#f3e8d8;--to:#fbf7f0" aria-hidden="true"></div>
   <section class="schedule-section reveal" id="schedule">
-  <p class="section-eyebrow">PROGRAM</p>
-  <h2>當天流程</h2>
-  <span class="couple-heading-line"></span>
-  <ol class="schedule-list">
-    <li><time>11:30</time><div><strong>賓客入席</strong><span>迎賓簽到，拍照留念</span></div></li>
-    <li><time>12:00</time><div><strong>婚宴開始</strong><span>新人進場，與大家一同開席</span></div></li>
-    <li><time>12:40</time><div><strong>敬酒與致詞</strong><span>新人逐桌向親友致意</span></div></li>
-    <li><time>14:00</time><div><strong>賜福送客</strong><span>感謝您的蒞臨與祝福</span></div></li>
-  </ol>
- 
-</section>-->
+    <p class="section-eyebrow">PROGRAM</p>
+    <h2>當天流程</h2>
+    <span class="couple-heading-line"></span>
+    <ol class="schedule-list">
+      <li><time>11:30</time><div><strong>賓客入席</strong><span>迎賓簽到，拍照留念</span></div></li>
+      <li><time>12:00</time><div><strong>婚宴開始</strong><span>新人進場，與大家一同開席</span></div></li>
+      <li><time>12:40</time><div><strong>敬酒與致詞</strong><span>新人逐桌向親友致意</span></div></li>
+      <li><time>14:00</time><div><strong>賜福送客</strong><span>感謝您的蒞臨與祝福</span></div></li>
+    </ol>
+    <!-- ⚠ 12:40、14:00 為預估時間，請依實際安排調整 -->
+  </section>
 
 
-  
+  <!-- =================================
+       婚禮倒數
+  ================================== -->
 
-
+  <div class="wave" style="--from:#fbf7f0;--to:#fbf7f0" aria-hidden="true"></div>
   <section class="countdown-section" id="countdown">
 
     <h2 class="countdown-heading">
@@ -304,6 +349,7 @@
        婚紗相本
   ================================== -->
 
+  <div class="wave" style="--from:#fbf7f0;--to:#f8f1e6" aria-hidden="true"></div>
   <section class="album-section" id="gallery">
 
   <div class="album-heading">
@@ -386,9 +432,30 @@
 
 
   <!-- =================================
+       溫馨提醒
+  ================================== -->
+
+<!--  <div class="wave" style="--from:#efe2d0;--to:#f3e8d8" aria-hidden="true"></div>
+  <section class="info-section tips-section reveal" id="tips">
+    <p class="section-eyebrow">GOOD TO KNOW</p>
+    <h2>溫馨提醒</h2>
+    <span class="couple-heading-line"></span>
+
+    <ul class="tips-list">
+      <li><b>準時入席</b><span>午宴 12:00 準時開席，建議 11:30 前抵達簽到。</span></li>
+      <li><b>座位安排</b><span>我們會依您的回覆安排座位，現場請依桌卡入座。</span></li>
+      <li><b>穿著</b><span>無特別限制，輕鬆舒適即可；為了讓新娘獨美，請避免全白穿著。</span></li>
+      <li><b>小朋友同行</b><span>可在回覆時登記兒童椅，我們會事先備妥。</span></li>
+      <li><b>飲食與其他需求</b><span>素食、過敏或行動不便，請在回覆表單中告訴我們。</span></li>
+      <li><b>您的到來，就是最好的祝福</b><span>不需準備任何禮物，平安抵達就是最大的心意。</span></li>
+    </ul>
+  </section>-->
+
+    <!-- =================================
        RSVP 出席回覆
   ================================== -->
 
+  <div class="wave" style="--from:#fbf7f0;--to:#fbf7f0" aria-hidden="true"></div>
   <section class="rsvp-section" id="rsvp">
 
     <div class="rsvp-heading">
@@ -416,46 +483,20 @@
         </button>
 
       </div>
-
+            
     </div>
 
     <p class="rsvp-message" id="rsvpMessage" aria-live="polite"></p>
-
+    <button
+        type="button"
+        id="directDeclineButton"
+        class="direct-decline-button">
+        直接回覆不克參加 →
+      </button>
   </section>
 
-<!-- =================================
-     分享婚禮喜帖
-================================== -->
-
-<section class="share-section reveal" id="share">
-
-  <p class="section-eyebrow">SHARE OUR HAPPINESS</p>
-
-  <h2>分享這份幸福</h2>
-
-  <p class="share-description">
-    歡迎將我們的喜帖分享給親朋好友。
-  </p>
-
-  <div class="share-actions">
-
-    <button type="button" class="share-button" id="shareInvitation">
-      <span>↗</span>
-      分享喜帖
-    </button>
-
-    <button type="button" class="copy-button" id="copyInvitation">
-      <span>▢</span>
-      複製網址
-    </button>
-
-  </div>
-
-  <p class="share-message" id="shareMessage" aria-live="polite"></p>
-
-</section>
-
-<footer class="site-footer reveal">
+<div class="wave" style="--from:#fbf7f0;--to:#482F2B" aria-hidden="true"></div>
+  <footer class="site-footer reveal">
   <span class="footer-xi">囍</span>
   <button type="button" class="xi-hint" id="xiHint" aria-label="連按囍字三下，有驚喜"><span class="xi-hint-text">按三下有驚喜</span><span class="xi-dots" aria-hidden="true"><i></i><i></i><i></i></span></button>
   <p class="footer-names">曉明 <span>&</span> 小美</p>
@@ -464,6 +505,7 @@
 
 </div>
 <!-- invitation-content 結束 -->
+<div class="petals" id="petals" aria-hidden="true"></div>
 
 
 
@@ -564,15 +606,158 @@
 
         <label for="attendName">姓名</label>
         <input type="text" id="attendName" name="name" placeholder="請填寫姓名" required>
+        <!-- 親友分類 -->
+<label for="guestSide">請問你是哪一方的親友？</label>
+
+<select id="guestSide" name="guest_side" required>
+  <option value="" selected disabled>請選擇</option>
+  <option value="男方親友">男方親友</option>
+  <option value="女方親友">女方親友</option>
+  <option value="雙方共同朋友">雙方共同朋友</option>
+</select>
         <label for="attendCount">出席人數</label>
-        <select id="attendCount" name="count">
-          <option>1 位</option><option>2 位</option><option>3 位</option><option>4 位以上</option>
-        </select>
-        <label for="attendDiet">餐點</label>
-        <select id="attendDiet" name="diet">
-          <option>葷食</option><option>素食</option>
-        </select>
-        <label for="attendNote">想對新人說的話（選填）</label>
+<select id="attendCount" name="count">
+  <option value="1">1 位</option>
+  <option value="2">2 位</option>
+  <option value="3">3 位</option>
+  <option value="custom">4 位以上</option>
+</select>
+
+<input
+  type="number"
+  id="customCount"
+  min="4"
+  step="1"
+  placeholder="請輸入實際出席人數"
+  style="display:none;"
+>
+        <!-- 餐點人數分配 -->
+<div class="diet-section">
+
+  <label>餐點人數分配</label>
+
+  <p class="diet-hint">請依照出席人數分配葷食與素食人數。</p>
+
+  <div class="diet-counter">
+
+    <span>🥩 葷食</span>
+
+    <div class="counter-control">
+      <button type="button" id="meatMinus">−</button>
+      <span id="meatCount">1</span>
+      <button type="button" id="meatPlus">＋</button>
+    </div>
+
+  </div>
+
+  <div class="diet-counter">
+
+    <span>🥬 素食</span>
+
+    <div class="counter-control">
+      <button type="button" id="vegetarianMinus">−</button>
+      <span id="vegetarianCount">0</span>
+      <button type="button" id="vegetarianPlus">＋</button>
+    </div>
+
+  </div>
+
+  <div class="diet-summary">
+    已分配 <span id="dietTotal">1</span> /
+    <span id="requiredDietTotal">1</span> 位
+  </div>
+
+  <p id="dietMessage" class="diet-message">
+    請確認餐點人數。
+  </p>
+
+</div>
+
+
+<!-- 兒童椅需求 -->
+<div class="diet-section">
+
+  <label>兒童椅需求</label>
+
+  <p class="diet-hint">需要幾張兒童椅？沒有需求請維持 0。</p>
+
+  <div class="diet-counter">
+
+    <span>👶 兒童椅</span>
+
+    <div class="counter-control">
+      <button type="button" id="childChairMinus">−</button>
+      <span id="childChairCount">0</span>
+      <button type="button" id="childChairPlus">＋</button>
+    </div>
+
+  </div>
+
+  <input
+    type="hidden"
+    id="childChairValue"
+    name="child_chair_count"
+    value="0"
+  >
+
+</div>
+
+<!-- 其他協助 -->
+<div class="special-needs-section">
+
+  <label for="specialNeedsNote">需要其他協助嗎？（選填）</label>
+
+  <textarea
+    id="specialNeedsNote"
+    name="special_needs_note"
+    placeholder="例如：同行者使用輪椅、需要無障礙動線、食物過敏……"
+  ></textarea>
+
+</div>
+
+<!-- 紙本喜帖 -->
+<div class="diet-section paper-section">
+
+  <label for="paperInvitation">是否需要紙本喜帖？</label>
+
+  <select id="paperInvitation" name="paper_invitation">
+    <option value="不需要" selected>不需要</option>
+    <option value="需要">需要</option>
+  </select>
+
+  <div id="paperDeliveryBox" class="paper-sub" hidden>
+
+    <label for="paperDelivery">收取方式</label>
+
+    <select id="paperDelivery" name="paper_delivery">
+      <option value="" selected disabled>請選擇</option>
+      <option value="郵寄">郵寄</option>
+      <option value="親送">親送</option>
+    </select>
+
+  </div>
+
+  <div id="paperAddressBox" class="paper-sub" hidden>
+
+    <label for="paperAddress">郵寄地址</label>
+
+    <input
+      type="text"
+      id="paperAddress"
+      name="mailing_address"
+      placeholder="請填寫完整地址（含郵遞區號）"
+      autocomplete="street-address"
+    >
+
+  </div>
+
+  <p id="paperHandHint" class="diet-hint paper-sub" hidden>
+    好的，我們會親自把喜帖交給你 ♡
+  </p>
+
+</div>
+
+<label for="attendNote">想對新人說的話（選填）</label>
         <textarea id="attendNote" name="note" placeholder="留下你的祝福吧！"></textarea>
         <button type="submit">送出回覆</button>
       </form>
@@ -594,11 +779,19 @@
 
   <!-- JavaScript -->
 
-  <script>
-    // 把 Google Apps Script 網頁應用程式網址貼在這裡（教學見 rsvp-google-apps-script.gs）
-    window.RSVP_ENDPOINT = window.RSVP_ENDPOINT || "https://script.google.com/macros/s/AKfycbzMvIbWAU0HM2Q_AloJyLVtobV0wF-T8HdSefYDiqYGesw51LFH3XNDn_uurUzrDwPt/exec";
-  </script>
-  <script src="./script.js?v=10"></script>
+  
+<!-- Supabase JavaScript 套件 -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<!-- Supabase 連線設定 -->
+<script>
+  window.SUPABASE_URL = "https://nibekqzvfatdstrdfvrf.supabase.co/";
+  window.SUPABASE_ANON_KEY = "sb_publishable_8SzmSfZHVUI-oboe1XOXpA_NHIMLDUg";
+</script>
+
+<!-- 自己的 JavaScript -->
+<script src="./script.js?v=10"></script>
+<script src="./rsvp.js"></script>
 
 </body>
 </html>

@@ -1,0 +1,601 @@
+
+/* =========================================
+   01. 基本設定
+========================================= */
+
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  --cream: #F4EDE2;
+  --warm-white: #FBF7F0;
+  --dark-brown: #482F2B;
+  --wine-red: #873E3D;
+  --antique-gold: #B39463;
+  --soft-brown: #8B7770;
+  --light-border: #E7DCCE;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--warm-white);
+  color: var(--dark-brown);
+  font-family:
+    "Noto Serif TC",
+    "Microsoft JhengHei",
+    serif;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+
+/* =========================================
+   02. 頁面外框
+========================================= */
+
+.lookup-page {
+  width: 100%;
+  max-width: 1100px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 55px 28px 35px;
+}
+
+
+/* =========================================
+   03. 頁面標題
+========================================= */
+
+.lookup-header {
+  text-align: center;
+  margin-bottom: 45px;
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  color: var(--antique-gold);
+  font-family: Arial, sans-serif;
+  font-size: 11px;
+  letter-spacing: 3px;
+}
+
+.lookup-header h1 {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 500;
+  letter-spacing: 5px;
+}
+
+.lookup-header > p:last-child {
+  margin: 15px 0 0;
+  color: var(--soft-brown);
+  font-size: 14px;
+  letter-spacing: 1px;
+}
+
+
+/* =========================================
+   04. 姓名查詢區
+========================================= */
+
+.lookup-search {
+  max-width: 580px;
+  margin: 0 auto;
+  padding: 30px;
+  background: #FFFFFF;
+  border: 1px solid var(--light-border);
+  border-radius: 5px;
+  box-shadow: 0 8px 25px rgba(72, 47, 43, 0.04);
+}
+
+.lookup-search label {
+  display: block;
+  margin-bottom: 13px;
+  font-size: 15px;
+  letter-spacing: 1px;
+}
+
+.search-input-group {
+  display: flex;
+  gap: 10px;
+}
+
+.search-input-group input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 15px;
+  background: var(--warm-white);
+  border: 1px solid var(--light-border);
+  border-radius: 3px;
+  outline: none;
+  color: var(--dark-brown);
+  font-size: 15px;
+  transition: border-color 0.2s;
+}
+
+.search-input-group input:focus {
+  border-color: var(--antique-gold);
+}
+
+.search-input-group input::placeholder {
+  color: #B8AAA0;
+}
+
+.search-input-group button {
+  flex-shrink: 0;
+  min-width: 115px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 3px;
+  background: var(--wine-red);
+  color: #FFFFFF;
+  font-size: 14px;
+  letter-spacing: 1px;
+  transition:
+    background 0.2s,
+    transform 0.2s;
+}
+
+.search-input-group button:hover {
+  background: var(--dark-brown);
+}
+
+.search-input-group button:active {
+  transform: scale(0.97);
+}
+
+.lookup-message {
+  min-height: 20px;
+  margin: 12px 0 0;
+  color: var(--wine-red);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+
+/* =========================================
+   05. 查詢結果區
+========================================= */
+
+.lookup-result {
+  margin-top: 55px;
+  animation: resultFadeIn 0.5s ease;
+}
+
+@keyframes resultFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.result-heading,
+.map-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+}
+
+.result-heading {
+  margin-bottom: 20px;
+}
+
+.result-heading h2,
+.map-heading h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: 2px;
+}
+
+
+/* =========================================
+   06. 同行親友清單
+========================================= */
+
+.group-guest-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 50px;
+}
+
+.group-guest-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  background: #FFFFFF;
+  border: 1px solid var(--light-border);
+  border-radius: 4px;
+}
+
+.group-guest-card.myself {
+  border-color: var(--antique-gold);
+  background: #FBF6EC;
+}
+
+.group-guest-name {
+  font-size: 15px;
+  letter-spacing: 1px;
+}
+
+.group-guest-label {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--antique-gold);
+  font-size: 11px;
+}
+
+.group-guest-table {
+  flex-shrink: 0;
+  color: var(--wine-red);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+
+/* =========================================
+   07. 場地圖標題
+========================================= */
+
+.map-heading {
+  padding-top: 30px;
+  border-top: 1px solid var(--light-border);
+}
+
+#focusMyTableButton {
+  padding: 11px 18px;
+  border: 1px solid var(--wine-red);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--wine-red);
+  font-size: 13px;
+  letter-spacing: 1px;
+  transition: all 0.2s;
+}
+
+#focusMyTableButton:hover {
+  background: var(--wine-red);
+  color: #FFFFFF;
+}
+
+.map-description {
+  margin: 12px 0 20px;
+  color: var(--soft-brown);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+
+/* =========================================
+   08. 地圖控制列
+========================================= */
+
+.map-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.map-controls button {
+  min-width: 35px;
+  height: 35px;
+  padding: 0 10px;
+  border: 1px solid var(--light-border);
+  border-radius: 3px;
+  background: #FFFFFF;
+  color: var(--dark-brown);
+  font-size: 16px;
+}
+
+.map-controls button:hover {
+  border-color: var(--antique-gold);
+}
+
+#zoomLabel {
+  min-width: 48px;
+  color: var(--soft-brown);
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+  text-align: center;
+}
+
+
+/* =========================================
+   09. 婚宴場地圖
+========================================= */
+
+.floor-viewport {
+  position: relative;
+  width: 100%;
+  height: 650px;
+  overflow: hidden;
+  background-color: #F8F3EB;
+  background-image: radial-gradient(
+    #DCCFBE 1px,
+    transparent 1px
+  );
+  background-size: 20px 20px;
+  border: 1px solid var(--light-border);
+  border-radius: 5px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.floor-viewport:active {
+  cursor: grabbing;
+}
+
+.floor-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1200px;
+  height: 900px;
+  transform-origin: top left;
+}
+
+.map-tip {
+  margin: 12px 0 0;
+  color: var(--soft-brown);
+  font-size: 12px;
+  text-align: right;
+}
+
+
+/* =========================================
+   10. 場地圖桌位
+   JavaScript 產生的桌位可使用這些樣式
+========================================= */
+
+.map-table {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+height: 120px;
+border: 6px solid #C6AD8A;
+  border-radius: 50%;
+  background: #FFFDF9;
+  color: var(--dark-brown);
+  box-shadow: 0 3px 8px rgba(72, 47, 43, 0.08);
+  transition:
+    border-color 0.25s,
+    box-shadow 0.25s,
+}
+
+.map-table-number {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.map-table-name {
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.map-table.my-table {
+  z-index: 5;
+  border: 4px solid var(--wine-red);
+  background: #F7E7E2;
+  box-shadow:
+    0 0 0 7px rgba(135, 62, 61, 0.14),
+    0 5px 18px rgba(135, 62, 61, 0.2);
+  animation: myTablePulse 1.8s ease-in-out infinite;
+}
+
+@keyframes myTablePulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 5px rgba(135, 62, 61, 0.12),
+      0 5px 18px rgba(135, 62, 61, 0.2);
+  }
+
+  50% {
+    box-shadow:
+      0 0 0 11px rgba(135, 62, 61, 0.06),
+      0 5px 18px rgba(135, 62, 61, 0.2);
+  }
+}
+
+.map-table.my-table::after {
+  content: "您的桌位";
+  position: absolute;
+  bottom: -25px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 4px 9px;
+  border-radius: 2px;
+  background: var(--wine-red);
+  color: #FFFFFF;
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+
+
+/* =========================================
+   11. 舞台、入口、走道
+========================================= */
+
+.map-stage {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--antique-gold);
+  background: #E9D9BC;
+  color: var(--dark-brown);
+  font-size: 16px;
+  letter-spacing: 3px;
+}
+
+.map-entrance {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #A98A69;
+  background: #E9E0D2;
+  color: var(--dark-brown);
+  font-size: 13px;
+  letter-spacing: 2px;
+}
+
+.map-aisle {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+
+  border: 1px dashed #c5b39e;
+  border-radius: 5px;
+  background: rgba(220, 208, 191, 0.55);
+
+  color: #8b7865;
+  font-size: 12px;
+  user-select: none;
+  z-index: 2;
+}
+
+.map-aisle.is-vertical {
+  writing-mode: vertical-rl;
+}
+
+
+/* =========================================
+   12. 頁尾
+========================================= */
+
+.lookup-footer {
+  margin-top: 55px;
+  padding-top: 25px;
+  border-top: 1px solid var(--light-border);
+  color: var(--soft-brown);
+  font-size: 13px;
+  letter-spacing: 2px;
+  text-align: center;
+}
+
+
+/* =========================================
+   13. 手機版
+========================================= */
+
+@media (max-width: 700px) {
+
+  .lookup-page {
+    padding: 38px 16px 25px;
+  }
+
+  .lookup-header {
+    margin-bottom: 30px;
+  }
+
+  .lookup-header h1 {
+    font-size: 25px;
+    letter-spacing: 3px;
+  }
+
+  .lookup-header > p:last-child {
+    font-size: 12px;
+  }
+
+  .lookup-search {
+    padding: 22px 17px;
+  }
+
+  .lookup-search label {
+    font-size: 14px;
+    line-height: 1.7;
+  }
+
+  .search-input-group {
+    flex-direction: column;
+  }
+
+  .search-input-group input,
+  .search-input-group button {
+    width: 100%;
+    height: 46px;
+  }
+
+  .search-input-group button {
+    min-width: 0;
+  }
+
+  .lookup-result {
+    margin-top: 38px;
+  }
+
+  .result-heading h2,
+  .map-heading h2 {
+    font-size: 19px;
+  }
+
+  .group-guest-list {
+    grid-template-columns: 1fr;
+    gap: 9px;
+    margin-bottom: 38px;
+  }
+
+  .group-guest-card {
+    padding: 15px;
+  }
+
+  .map-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  #focusMyTableButton {
+    width: 100%;
+  }
+
+  .floor-viewport {
+    height: 500px;
+  }
+
+  .map-controls {
+    justify-content: flex-start;
+  }
+
+  .map-tip {
+    text-align: left;
+    line-height: 1.7;
+  }
+
+  .lookup-footer {
+    margin-top: 40px;
+  }
+
+}
+/* 直向通道，沿用後台設定 */
+.map-aisle.is-vertical {
+  width: 28px;
+  writing-mode: vertical-rl;
+}

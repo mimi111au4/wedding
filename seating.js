@@ -1,0 +1,4609 @@
+/* =========================================
+   00. Supabase 基本設定
+========================================= */
+
+const SUPABASE_URL = "https://nibekqzvfatdstrdfvrf.supabase.co/";
+const SUPABASE_KEY = "sb_publishable_8SzmSfZHVUI-oboe1XOXpA_NHIMLDUg";
+
+const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let currentWeddingId = null;
+
+let guestData = [];
+let tableData = [];
+let floorItems = [];   // 舞台、入口、通道（存在資料庫）
+
+// 目前選取的賓客 ID
+let selectedGuestIds = new Set();
+
+// 記錄哪些同行群組目前已展開
+let expandedGuestGroupIds = new Set();
+
+// 目前正在拖曳的賓客群組
+let draggingGroupId = null;
+
+// 資料庫是否已經準備好儲存位置（沒執行 SQL 時為 false）
+let canSaveTablePosition = true;
+let canSaveFloorItems = true;
+let canSaveRotation = true;
+let ruleData = [];              // 「要同桌／不要同桌」規則
+let canSaveRules = true;        // 資料庫有 wedding_seat_rules 資料表時為 true
+let canSaveGuestCategory = true;   // 資料庫有 wedding_guests.category 欄位時為 true
+let rsvpSideMap = {};              // RSVP id -> 賓客在喜帖填的「哪一方親友」
+
+// 賓客與桌子共用的類別（排在前面的先排）
+// ※ 想增減類別，只要改這一行（顏色在 seating.css，沒設定的類別會用預設色）
+const CATEGORIES = ["主桌", "其他"];
+
+// 桌群組的類別名稱格式：「男方・大學同學」「女方・親戚」「共同・同事」（主桌就叫「主桌」）
+// 排桌順序：主桌 → 男方 → 女方 → 共同 → 其他
+function categoryRank(category) {
+
+  if (!category) return 99;
+  if (category === "主桌") return 0;
+  if (category.indexOf("男方・") === 0) return 10;
+  if (category.indexOf("女方・") === 0) return 20;
+  if (category.indexOf("共同・") === 0) return 30;
+
+  const index = CATEGORIES.indexOf(category);
+  return index === -1 ? 90 : 40 + index;
+
+}
+
+// 桌子多一種「素食桌」，專門給吃素的賓客集中用餐
+const TABLE_CATEGORIES = CATEGORIES.concat(["素食桌"]);
+
+function categoryOptionsHTML(selected, emptyLabel, list) {
+
+  const options = (list || CATEGORIES.concat(
+    Array.from(new Set(
+      guestData.map(function(g) { return g.category; })
+        .concat(tableData.map(function(t) { return t.category; }))
+        .filter(function(c) { return c && !CATEGORIES.includes(c) && c !== "素食桌"; })
+    )).sort(function(a, b) { return categoryRank(a) - categoryRank(b) || a.localeCompare(b, "zh-Hant"); })
+  )).slice();
+
+  // 舊資料用過、但現在已不在清單裡的類別，仍然顯示出來，避免看起來像「未分類」
+  if (selected && !options.includes(selected)) options.push(selected);
+
+  return ['<option value="">' + emptyLabel + '</option>']
+    .concat(options.map(function(c) {
+      return '<option value="' + escapeHTML(c) + '"' +
+        (selected === c ? " selected" : "") + ">" + escapeHTML(c) + "</option>";
+    }))
+    .join("");
+
+}
+
+
+/* =========================================
+   01. 基本元素
+========================================= */
+
+const floorCanvas = document.getElementById("floorCanvas");
+const floorViewport = document.getElementById("floorViewport");
+
+const addTableButton = document.getElementById("addTableButton");
+const addStageButton = document.getElementById("addStageButton");
+const addEntranceButton = document.getElementById("addEntranceButton");
+const addAisleButton = document.getElementById("addAisleButton");
+
+const zoomInButton = document.getElementById("zoomIn");
+const zoomOutButton = document.getElementById("zoomOut");
+const zoomResetButton = document.getElementById("zoomReset");
+const zoomLevel = document.getElementById("zoomLevel");
+
+const undoButton = document.getElementById("undoButton");
+const deleteSelectedButton = document.getElementById("deleteSelectedButton");
+const saveFloorButton = document.getElementById("saveFloorButton");
+const saveStatus = document.getElementById("saveStatus");
+const aisleControls = document.getElementById("aisleControls");
+const aisleLength = document.getElementById("aisleLength");
+const aisleLengthValue = document.getElementById("aisleLengthValue");
+const rotateAisleButton = document.getElementById("rotateAisleButton");
+const aisleLengthLabel = aisleControls.querySelector("label");
+
+const FLOOR_SELECTOR = ".round-table, .stage-item, .entrance-item, .aisle-item";
+const CANVAS_WIDTH = 1200;
+const BASE_CANVAS_HEIGHT = 900;
+let CANVAS_HEIGHT = BASE_CANVAS_HEIGHT;   // 桌子多時會自動往下加長
+const CANVAS_EXTRA = 200;                 // 允許拖到畫布底部外多少 px（放開後畫布會跟著加長）
+const GRID_SIZE = 10;
+
+const ITEM_LABELS = {
+  stage: "婚禮舞台",
+  entrance: "入口",
+  aisle: "通道"
+};
+
+const ITEM_SIZES = {
+  stage: { width: 300, height: 85 },
+  entrance: { width: 110, height: 55 },
+  aisle: { width: 260, height: 28 }
+};
+
+let currentZoom = 1;
+let selectedElement = null;   // 目前選取的場地物件（DOM）
+
+// 依物件實際位置調整畫布高度：桌子多時往下長，不會被壓在同一排
+function fitCanvasHeight() {
+
+  let bottom = 0;
+
+  floorCanvas.querySelectorAll(FLOOR_SELECTOR).forEach(function(el) {
+    bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
+  });
+
+  CANVAS_HEIGHT = Math.max(BASE_CANVAS_HEIGHT, snap(bottom + 80));
+  floorCanvas.style.height = CANVAS_HEIGHT + "px";
+
+}
+
+// 由近到遠的候選位移（每 10px 一格，最遠約 400px），只算一次
+let nearbyOffsets = null;
+
+function getNearbyOffsets() {
+
+  if (nearbyOffsets) return nearbyOffsets;
+
+  const R = 40;
+  const list = [];
+
+  for (let dx = -R; dx <= R; dx++) {
+    for (let dy = -R; dy <= R; dy++) {
+      list.push([dx * GRID_SIZE, dy * GRID_SIZE, dx * dx + dy * dy]);
+    }
+  }
+
+  list.sort(function(a, b) { return a[2] - b[2]; });
+  nearbyOffsets = list;
+  return list;
+
+}
+
+// 放開物件時：若壓到其他物件，找最近的空位。回傳 null 代表附近完全沒空位
+function findNearestFreeSpot(element, left, top) {
+
+  const w = element.offsetWidth;
+  const h = element.offsetHeight;
+  const GAP = 6;
+
+  const others = [];
+
+  floorCanvas.querySelectorAll(FLOOR_SELECTOR).forEach(function(el) {
+
+    if (el === element) return;
+
+    others.push({
+      l: el.offsetLeft,
+      t: el.offsetTop,
+      r: el.offsetLeft + el.offsetWidth,
+      b: el.offsetTop + el.offsetHeight
+    });
+
+  });
+
+  function hit(x, y) {
+    return others.some(function(o) {
+      return !(x + w + GAP <= o.l || x >= o.r + GAP || y + h + GAP <= o.t || y >= o.b + GAP);
+    });
+  }
+
+  if (!hit(left, top)) return { left: left, top: top, moved: false };
+
+  const maxX = CANVAS_WIDTH - w;
+  const maxY = CANVAS_HEIGHT + CANVAS_EXTRA - h;
+
+  const offsets = getNearbyOffsets();
+
+  for (let i = 0; i < offsets.length; i++) {
+
+    const x = left + offsets[i][0];
+    const y = top + offsets[i][1];
+
+    if (x < 0 || y < 0 || x > maxX || y > maxY) continue;
+    if (!hit(x, y)) return { left: x, top: y, moved: true };
+
+  }
+
+  return null;
+
+}
+
+
+/* =========================================
+   02. 小工具：提示訊息、HTML 安全轉換
+========================================= */
+
+function escapeHTML(value) {
+
+  return String(value ?? "").replace(/[&<>"']/g, function(char) {
+
+    return {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[char];
+
+  });
+
+}
+
+// 畫面下方的短暫提示（取代原本的 alert）
+let toastTimer = null;
+
+function showToast(message, type) {
+
+  let toast = document.getElementById("seatingToast");
+
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "seatingToast";
+    toast.setAttribute("role", "status");
+    document.body.appendChild(toast);
+  }
+
+  toast.textContent = message;
+  toast.className = "seating-toast is-visible" +
+    (type === "error" ? " is-error" : "");
+
+  clearTimeout(toastTimer);
+
+  toastTimer = setTimeout(function() {
+    toast.classList.remove("is-visible");
+  }, type === "error" ? 6000 : 2600);
+
+}
+
+function snap(value) {
+  return Math.round(value / GRID_SIZE) * GRID_SIZE;
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function getTableName(table) {
+  return table.table_name || "第" + table.table_number + "桌";
+}
+
+
+/* =========================================
+   03. 場地空狀態與桌數統計
+========================================= */
+
+function updateEmptyState() {
+
+  const emptyHint = floorCanvas.querySelector(".floor-empty");
+  const hasObjects = floorCanvas.querySelector(FLOOR_SELECTOR);
+
+  if (emptyHint) {
+    emptyHint.style.display = hasObjects ? "none" : "block";
+  }
+
+}
+
+function updateTableCount() {
+  document.getElementById("totalTables").textContent = tableData.length;
+}
+
+
+/* =========================================
+   04. 復原功能
+   每個動作只記錄「怎麼回到上一步」，
+   不再複製整個畫面，所以復原後功能不會失效。
+========================================= */
+
+const undoStack = [];
+const MAX_UNDO = 30;
+
+function pushUndo(action) {
+
+  undoStack.push(action);
+
+  if (undoStack.length > MAX_UNDO) {
+    undoStack.shift();
+  }
+
+  undoButton.disabled = false;
+
+}
+
+async function undoAction() {
+
+  if (undoStack.length === 0) return;
+
+  const action = undoStack.pop();
+  undoButton.disabled = undoStack.length === 0;
+
+  try {
+
+    if (action.type === "move") {
+
+      await savePosition(action.kind, action.id, action.x, action.y);
+
+    } else if (action.type === "move-group") {
+
+      const tableMoves = action.moves
+        .filter(function(m) { return m.kind === "table"; })
+        .map(function(m) {
+          return { table: tableData.find(function(t) { return t.id === m.id; }), x: m.x, y: m.y };
+        })
+        .filter(function(m) { return m.table; });
+
+      if (tableMoves.length > 0) await saveTablePositionsBatch(tableMoves);
+
+      for (const m of action.moves) {
+        if (m.kind === "item") await savePosition("item", m.id, m.x, m.y);
+      }
+
+    } else if (action.type === "resize") {
+
+      await saveItemWidth(action.id, action.width);
+
+    } else if (action.type === "auto-seat") {
+
+      const { error: undoError } = await supabaseClient
+        .from("wedding_guests")
+        .update({ table_id: null })
+        .in("id", action.ids)
+        .eq("wedding_id", currentWeddingId);
+
+      if (undoError) throw undoError;
+
+      for (const d of (action.designated || [])) {
+
+        const { error: catError } = await supabaseClient
+          .from("wedding_tables")
+          .update({ category: d.prev })
+          .eq("id", d.id)
+          .eq("wedding_id", currentWeddingId);
+
+        if (catError) throw catError;
+
+      }
+
+      await loadSeatingData();
+
+    } else if (action.type === "rotate") {
+
+      await saveItemRotation(action.id, action.vertical);
+      await savePosition("item", action.id, action.x, action.y);
+
+      const rolled = floorItems.find(i => i.id === action.id);
+      if (rolled) {
+        rolled.pos_x = action.x;
+        rolled.pos_y = action.y;
+      }
+
+    } else if (action.type === "add-item") {
+
+      await deleteFloorItemRow(action.id);
+
+    } else if (action.type === "delete-item") {
+
+      await insertFloorItemRow(action.item);
+
+    }
+
+    selectElement(null);
+    renderFloor();
+    showToast("已復原上一步");
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("復原失敗：" + error.message, "error");
+
+  }
+
+}
+
+undoButton.addEventListener("click", undoAction);
+
+
+/* =========================================
+   05. 儲存場地資料到資料庫
+========================================= */
+
+async function savePosition(kind, id, x, y) {
+
+  if (kind === "table") {
+
+    const table = tableData.find(t => t.id === id);
+    if (table) { table.pos_x = x; table.pos_y = y; }
+
+    if (!canSaveTablePosition) return;
+
+    const { error } = await supabaseClient
+      .from("wedding_tables")
+      .update({ pos_x: x, pos_y: y })
+      .eq("id", id)
+      .eq("wedding_id", currentWeddingId);
+
+    if (error) throw error;
+
+  } else {
+
+    const item = floorItems.find(i => i.id === id);
+    if (item) { item.pos_x = x; item.pos_y = y; }
+
+    if (!canSaveFloorItems) return;
+
+    const { error } = await supabaseClient
+      .from("wedding_floor_items")
+      .update({ pos_x: x, pos_y: y })
+      .eq("id", id)
+      .eq("wedding_id", currentWeddingId);
+
+    if (error) throw error;
+
+  }
+
+}
+
+async function saveItemWidth(id, width) {
+
+  const item = floorItems.find(i => i.id === id);
+  if (item) item.width = width;
+
+  if (!canSaveFloorItems) return;
+
+  const { error } = await supabaseClient
+    .from("wedding_floor_items")
+    .update({ width: width })
+    .eq("id", id)
+    .eq("wedding_id", currentWeddingId);
+
+  if (error) throw error;
+
+}
+
+async function saveItemRotation(id, vertical) {
+
+  const item = floorItems.find(i => i.id === id);
+  if (item) item.is_vertical = vertical;
+
+  if (!canSaveFloorItems || !canSaveRotation) return;
+
+  const { error } = await supabaseClient
+    .from("wedding_floor_items")
+    .update({ is_vertical: vertical })
+    .eq("id", id)
+    .eq("wedding_id", currentWeddingId);
+
+  if (error) throw error;
+
+}
+
+// 通道的外形：長度存在 width；直放時寬 28、高＝長度
+function applyAisleShape(element, length, vertical) {
+
+  element.dataset.length = length;
+  element.classList.toggle("is-vertical", !!vertical);
+
+  if (vertical) {
+    element.style.width = "";
+    element.style.height = length + "px";
+  } else {
+    element.style.width = length + "px";
+    element.style.height = "";
+  }
+
+}
+
+function getAisleLength(element) {
+  return parseInt(element.dataset.length, 10) || ITEM_SIZES.aisle.width;
+}
+
+async function insertFloorItemRow(item) {
+
+  floorItems.push(item);
+
+  if (!canSaveFloorItems) return;
+
+  const row = {
+    id: item.id,
+    wedding_id: currentWeddingId,
+    item_type: item.item_type,
+    label: item.label,
+    pos_x: item.pos_x,
+    pos_y: item.pos_y,
+    width: item.width
+  };
+
+  if (canSaveRotation) row.is_vertical = !!item.is_vertical;
+
+  const { error } = await supabaseClient
+    .from("wedding_floor_items")
+    .insert(row);
+
+  if (error) throw error;
+
+}
+
+async function deleteFloorItemRow(id) {
+
+  floorItems = floorItems.filter(i => i.id !== id);
+
+  if (!canSaveFloorItems) return;
+
+  const { error } = await supabaseClient
+    .from("wedding_floor_items")
+    .delete()
+    .eq("id", id)
+    .eq("wedding_id", currentWeddingId);
+
+  if (error) throw error;
+
+}
+
+function warnIfNotSaved() {
+
+  if (!canSaveTablePosition || !canSaveFloorItems) {
+    showToast(
+      "尚未啟用場地儲存功能，目前的擺放在重新整理後會消失。請先執行 SQL 設定。",
+      "error"
+    );
+  }
+  /* =========================================
+   05-1. 手動儲存整個場地配置
+========================================= */
+
+async function saveFloorConfiguration() {
+
+  if (!currentWeddingId) {
+    showToast("尚未選擇婚禮，無法儲存", "error");
+    return;
+  }
+
+  if (!canSaveTablePosition || !canSaveFloorItems) {
+    showToast("資料庫尚未完整啟用場地儲存功能，請先確認 SQL 設定。", "error");
+    if (saveStatus) saveStatus.textContent = "無法儲存";
+    return;
+  }
+
+  saveFloorButton.disabled = true;
+  saveFloorButton.textContent = "儲存中…";
+
+  if (saveStatus) {
+    saveStatus.textContent = "正在儲存配置…";
+  }
+
+  try {
+
+    // 儲存所有圓桌位置
+    for (const table of tableData) {
+
+      const { error } = await supabaseClient
+        .from("wedding_tables")
+        .update({
+          pos_x: table.pos_x,
+          pos_y: table.pos_y
+        })
+        .eq("id", table.id)
+        .eq("wedding_id", currentWeddingId);
+
+      if (error) throw error;
+
+    }
+
+    // 儲存舞台、入口、通道的位置與尺寸
+    for (const item of floorItems) {
+
+      const updateData = {
+        pos_x: item.pos_x,
+        pos_y: item.pos_y
+      };
+
+      if (item.item_type === "aisle") {
+        updateData.width = item.width || ITEM_SIZES.aisle.width;
+
+        if (canSaveRotation) {
+          updateData.is_vertical = !!item.is_vertical;
+        }
+      }
+
+      const { error } = await supabaseClient
+        .from("wedding_floor_items")
+        .update(updateData)
+        .eq("id", item.id)
+        .eq("wedding_id", currentWeddingId);
+
+      if (error) throw error;
+
+    }
+
+    if (saveStatus) {
+      saveStatus.textContent = "已儲存";
+    }
+
+    showToast("場地配置已成功儲存！");
+
+  } catch (error) {
+
+    console.error(error);
+
+    if (saveStatus) {
+      saveStatus.textContent = "儲存失敗";
+    }
+
+    showToast("場地儲存失敗：" + error.message, "error");
+
+  } finally {
+
+    saveFloorButton.disabled = false;
+    saveFloorButton.textContent = "儲存配置";
+
+  }
+
+}
+
+saveFloorButton.addEventListener("click", saveFloorConfiguration);
+
+}
+
+
+/* =========================================
+   06. 場地物件拖曳
+   拖曳結束才儲存一次；單純點一下不會被當成移動。
+========================================= */
+
+function makeDraggable(element, kind, id) {
+
+  element.addEventListener("pointerdown", function(event) {
+
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+
+    event.preventDefault();
+
+    selectElement(element);
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startLeft = element.offsetLeft;
+    const startTop = element.offsetTop;
+
+    let moved = false;
+
+    function onMove(moveEvent) {
+
+      const movedX = moveEvent.clientX - startX;
+      const movedY = moveEvent.clientY - startY;
+
+      // 移動超過 4px 才算拖曳，避免手抖誤判
+      if (!moved && Math.abs(movedX) < 4 && Math.abs(movedY) < 4) return;
+
+      moved = true;
+      element.dataset.dragMoved = "true";
+      element.classList.add("is-moving");
+
+      const maxLeft = CANVAS_WIDTH - element.offsetWidth;
+      const maxTop = CANVAS_HEIGHT + CANVAS_EXTRA - element.offsetHeight;
+
+      element.style.left =
+        clamp(startLeft + movedX / currentZoom, 0, maxLeft) + "px";
+
+      element.style.top =
+        clamp(startTop + movedY / currentZoom, 0, maxTop) + "px";
+
+    }
+
+    async function onEnd() {
+
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onEnd);
+      document.removeEventListener("pointercancel", onEnd);
+
+      element.classList.remove("is-moving");
+
+      if (!moved) return;
+
+      // 吸附到格線
+      let newLeft = clamp(
+        snap(element.offsetLeft), 0, CANVAS_WIDTH - element.offsetWidth
+      );
+      let newTop = clamp(
+        snap(element.offsetTop), 0, CANVAS_HEIGHT + CANVAS_EXTRA - element.offsetHeight
+      );
+
+      // 不准壓到其他桌子／舞台／入口／通道：壓到就移到最近的空位，真的沒位子就放回原位
+      const spot = findNearestFreeSpot(element, newLeft, newTop);
+
+      if (!spot) {
+
+        newLeft = startLeft;
+        newTop = startTop;
+        showToast("這附近太擠了，已放回原位", "error");
+
+      } else {
+
+        newLeft = spot.left;
+        newTop = spot.top;
+
+        if (spot.moved) showToast("這裡已有其他物件，已自動移到旁邊的空位");
+
+      }
+
+      element.style.left = newLeft + "px";
+      element.style.top = newTop + "px";
+
+      // 放開後稍等一下，避免被誤判成「點擊」
+      setTimeout(function() {
+        delete element.dataset.dragMoved;
+      }, 300);
+
+      fitCanvasHeight();
+
+      // 位置沒變就不必儲存
+      if (newLeft === startLeft && newTop === startTop) return;
+
+      try {
+
+        await savePosition(kind, id, newLeft, newTop);
+
+        pushUndo({
+          type: "move",
+          kind: kind,
+          id: id,
+          x: startLeft,
+          y: startTop
+        });
+
+        warnIfNotSaved();
+
+      } catch (error) {
+
+        console.error(error);
+        showToast("位置儲存失敗：" + error.message, "error");
+
+      }
+
+    }
+
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onEnd);
+    document.addEventListener("pointercancel", onEnd);
+
+  });
+
+}
+
+
+/* =========================================
+   07. 選取場地物件與通道控制列
+========================================= */
+
+function selectElement(element) {
+
+  if (selectedElement) {
+    selectedElement.classList.remove("selected");
+  }
+
+  selectedElement = element;
+
+  if (selectedElement) {
+    selectedElement.classList.add("selected");
+  }
+
+  updateAisleControls();
+
+}
+
+function updateAisleControls() {
+
+  const isItem =
+    selectedElement && selectedElement.dataset.itemId;
+
+  const isAisle =
+    isItem && selectedElement.classList.contains("aisle-item");
+
+  // 舞台、入口、通道都可以刪除；只有通道可以調長度
+  aisleControls.hidden = !isItem;
+
+  aisleLength.hidden = !isAisle;
+  aisleLengthValue.hidden = !isAisle;
+  rotateAisleButton.hidden = !isAisle;
+  if (aisleLengthLabel) aisleLengthLabel.hidden = !isAisle;
+
+  if (isAisle) {
+
+    const width = getAisleLength(selectedElement);
+
+    aisleLength.value = width;
+    aisleLengthValue.textContent = width + " px";
+
+    rotateAisleButton.hidden = false;
+    rotateAisleButton.textContent =
+      selectedElement.classList.contains("is-vertical")
+        ? "↻ 轉成橫的"
+        : "↻ 轉成直的";
+
+  }
+
+}
+
+// 點一下空白處取消選取
+floorCanvas.addEventListener("pointerdown", function(event) {
+
+  if (event.target === floorCanvas) {
+    selectElement(null);
+  }
+
+});
+
+
+/* =========================================
+   08. 畫出整個場地（桌子 + 舞台入口通道）
+   所有內容都由資料畫出來，位置來自資料庫。
+========================================= */
+
+// 每一組同行（group_id）的資訊
+function getGroupInfos() {
+
+  const map = new Map();
+
+  guestData.forEach(function(guest) {
+
+    if (!map.has(guest.group_id)) {
+      map.set(guest.group_id, { id: guest.group_id, members: [] });
+    }
+
+    map.get(guest.group_id).members.push(guest);
+
+  });
+
+  map.forEach(function(info) {
+
+    info.members.sort(function(a, b) {
+      return (a.rsvp_guest_number || 1) - (b.rsvp_guest_number || 1);
+    });
+
+    info.contact =
+      info.members.find(function(m) { return m.rsvp_guest_number === 1; }) || info.members[0];
+
+    info.name = info.contact.name;
+    info.size = info.members.length;
+
+  });
+
+  return map;
+
+}
+
+// 某張桌子上，違反「不要同桌」的組合
+function getTableConflicts(tableId) {
+
+  const present = new Set(
+    guestData
+      .filter(function(g) { return g.table_id === tableId; })
+      .map(function(g) { return g.group_id; })
+  );
+
+  const infos = getGroupInfos();
+
+  return ruleData
+    .filter(function(r) {
+      return r.rule_type === "apart" && present.has(r.group_a) && present.has(r.group_b);
+    })
+    .map(function(r) {
+      return [
+        infos.has(r.group_a) ? infos.get(r.group_a).name : "（已刪除）",
+        infos.has(r.group_b) ? infos.get(r.group_b).name : "（已刪除）"
+      ];
+    });
+
+}
+
+function tableVegCount(tableId) {
+
+  return guestData.filter(function(guest) {
+    return guest.table_id === tableId && guest.diet === "vegetarian";
+  }).length;
+
+}
+
+function getGuestCountForTable(tableId) {
+
+  return guestData.filter(function(guest) {
+    return guest.table_id === tableId;
+  }).length;
+
+}
+
+// 尚未存過位置的桌子，依順序排在左上角格子
+function getDefaultTablePosition(index) {
+
+  return {
+    x: 50 + (index % 5) * 145,
+    y: 50 + Math.floor(index / 5) * 145
+  };
+
+}
+
+function renderFloor() {
+
+  const keepSelectedKey = selectedElement
+    ? (selectedElement.dataset.itemId || selectedElement.dataset.tableId)
+    : null;
+
+  floorCanvas.querySelectorAll(FLOOR_SELECTOR).forEach(function(element) {
+    element.remove();
+  });
+
+  selectedElement = null;
+
+  // 還沒存過位置的桌子：排進空位，避開舞台、入口、通道與已定位的桌子
+  const fallbackPositions = computeFallbackPositions();
+
+  // 圓桌
+  tableData.forEach(function(table, index) {
+
+    const assigned = getGuestCountForTable(table.id);
+    const fallback = fallbackPositions.get(table.id) || getDefaultTablePosition(index);
+
+    const x = table.pos_x ?? fallback.x;
+    const y = table.pos_y ?? fallback.y;
+
+    const element = document.createElement("div");
+
+    element.className = "round-table";
+    element.dataset.tableId = table.id;
+    element.dataset.dbTable = "true";
+    element.style.setProperty(
+      "--fill",
+      table.capacity > 0
+        ? Math.min(100, Math.round(assigned / table.capacity * 100))
+        : 0
+    );
+    if (table.capacity > 0 && assigned >= table.capacity) {
+      element.classList.add("is-full");
+    }
+    element.style.left = x + "px";
+    element.style.top = y + "px";
+
+    if (table.category) element.dataset.category = table.category;
+
+    element.innerHTML = `
+      <div class="round-table-content">
+        ${table.category
+          ? `<em class="table-category">${escapeHTML(table.category)}</em>`
+          : ""}
+        <strong>${escapeHTML(getTableName(table))}</strong>
+        ${getTableConflicts(table.id).length > 0
+          ? '<small class="conflict-badge">⚠ 有人不要同桌</small>'
+          : ""}
+        <span>${assigned} / ${table.capacity} 人${
+          tableVegCount(table.id) > 0 ? "・素" + tableVegCount(table.id) : ""
+        }</span>
+      </div>
+    `;
+
+    // 把賓客群組拖到圓桌上
+    element.addEventListener("dragover", function(event) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      element.classList.add("drop-target");
+    });
+
+    element.addEventListener("dragleave", function(event) {
+      if (!element.contains(event.relatedTarget)) {
+        element.classList.remove("drop-target");
+      }
+    });
+
+    element.addEventListener("drop", async function(event) {
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      element.classList.remove("drop-target");
+
+      const groupId =
+        event.dataTransfer.getData("text/plain") || draggingGroupId;
+
+      if (!groupId) return;
+
+      await assignGroupToTable(groupId, table.id);
+
+    });
+
+    // 點選圓桌：有選取賓客就安排，沒有就只是選取桌子
+    element.addEventListener("click", async function() {
+
+      if (element.dataset.dragMoved === "true") return;
+
+      if (selectedGuestIds.size === 0) {
+        selectElement(element);
+        showTableDetail(table.id);
+        return;
+      }
+
+      await assignSelectedGuestsToTable(table.id);
+
+    });
+
+    floorCanvas.appendChild(element);
+    makeDraggable(element, "table", table.id);
+
+  });
+
+  // 舞台、入口、通道
+  floorItems.forEach(function(item) {
+
+    const element = document.createElement("div");
+
+    element.className = item.item_type + "-item";
+    element.dataset.itemId = item.id;
+    element.textContent = item.label || ITEM_LABELS[item.item_type];
+    element.style.left = item.pos_x + "px";
+    element.style.top = item.pos_y + "px";
+
+    if (item.item_type === "aisle") {
+      applyAisleShape(
+        element,
+        item.width || ITEM_SIZES.aisle.width,
+        item.is_vertical
+      );
+    }
+
+    floorCanvas.appendChild(element);
+    makeDraggable(element, "item", item.id);
+
+  });
+
+  // 還原重畫前的選取狀態
+  if (keepSelectedKey) {
+
+    const again = floorCanvas.querySelector(
+      `[data-item-id="${keepSelectedKey}"], [data-table-id="${keepSelectedKey}"]`
+    );
+
+    if (again) selectElement(again);
+
+  }
+
+  fitCanvasHeight();
+  updateGroupMoveScopes();
+  updateEmptyState();
+  updateTableCount();
+  updateAisleControls();
+  updateRoundTableSelectionState();
+
+}
+
+// 舞台、入口、通道在畫布上佔的大小（依資料算，不用等畫出來）
+function floorItemRect(item) {
+
+  const base = ITEM_SIZES[item.item_type] || ITEM_SIZES.stage;
+  let w = base.width;
+  let h = base.height;
+
+  if (item.item_type === "aisle") {
+    const length = item.width || ITEM_SIZES.aisle.width;
+    if (item.is_vertical) { w = ITEM_SIZES.aisle.height; h = length; }
+    else { w = length; h = ITEM_SIZES.aisle.height; }
+  }
+
+  const x = item.pos_x || 0;
+  const y = item.pos_y || 0;
+
+  return { l: x, t: y, r: x + w, b: y + h };
+
+}
+
+function computeFallbackPositions() {
+
+  const result = new Map();
+
+  const missing = tableData.filter(function(t) {
+    return t.pos_x === null || t.pos_x === undefined;
+  });
+
+  if (missing.length === 0) return result;
+
+  const occupied = [];
+
+  tableData.forEach(function(t) {
+    if (t.pos_x === null || t.pos_x === undefined) return;
+    occupied.push({
+      l: t.pos_x, t: t.pos_y || 0,
+      r: t.pos_x + TABLE_SIZE, b: (t.pos_y || 0) + TABLE_SIZE
+    });
+  });
+
+  floorItems.forEach(function(item) { occupied.push(floorItemRect(item)); });
+
+  const slots = layoutSlots(
+    missing.map(function(t) { return t.category || null; }),
+    occupied,
+    false
+  );
+
+  missing.forEach(function(t, i) { result.set(t.id, slots[i]); });
+
+  return result;
+
+}
+
+// 保留舊名稱，其他地方呼叫時仍可使用
+function renderDatabaseTables() {
+  renderFloor();
+}
+
+
+/* =========================================
+   09. 尋找空位（避免新增物件互相重疊）
+========================================= */
+
+function findAvailablePosition(width, height) {
+
+  const startX = clamp(
+    (floorViewport.scrollLeft + floorViewport.clientWidth / 2) / currentZoom - width / 2,
+    0, CANVAS_WIDTH - width
+  );
+
+  const startY = clamp(
+    (floorViewport.scrollTop + floorViewport.clientHeight / 2) / currentZoom - height / 2,
+    0, CANVAS_HEIGHT - height
+  );
+
+  const existing = Array.from(floorCanvas.querySelectorAll(FLOOR_SELECTOR));
+
+  function overlaps(x, y) {
+
+    return existing.some(function(element) {
+
+      const left = element.offsetLeft;
+      const top = element.offsetTop;
+      const right = left + element.offsetWidth;
+      const bottom = top + element.offsetHeight;
+
+      return !(
+        x + width + 10 < left ||
+        x > right + 10 ||
+        y + height + 10 < top ||
+        y > bottom + 10
+      );
+
+    });
+
+  }
+
+  // 以畫面中心為起點，往外一圈一圈找空位
+  const step = 70;
+
+  for (let ring = 0; ring < 14; ring++) {
+    for (let dx = -ring; dx <= ring; dx++) {
+      for (let dy = -ring; dy <= ring; dy++) {
+
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+
+        const x = snap(clamp(startX + dx * step, 0, CANVAS_WIDTH - width));
+        const y = snap(clamp(startY + dy * step, 0, CANVAS_HEIGHT - height));
+
+        if (!overlaps(x, y)) return { left: x, top: y };
+
+      }
+    }
+  }
+
+  return { left: snap(startX), top: snap(startY) };
+
+}
+
+
+/* =========================================
+   10. 新增圓桌（真的寫入資料庫）
+========================================= */
+
+async function addTable() {
+
+  if (!currentWeddingId) return;
+
+  addTableButton.disabled = true;
+
+  try {
+
+    const nextNumber = tableData.length > 0
+      ? Math.max(...tableData.map(t => t.table_number)) + 1
+      : 1;
+
+    const position = findAvailablePosition(120, 120);
+
+    const row = {
+      wedding_id: currentWeddingId,
+      table_number: nextNumber,
+      table_name: "第" + nextNumber + "桌",
+      category: null,
+      capacity: 10
+    };
+
+    if (canSaveTablePosition) {
+      row.pos_x = position.left;
+      row.pos_y = position.top;
+    }
+
+    const { error } = await supabaseClient
+      .from("wedding_tables")
+      .insert(row);
+
+    if (error) throw error;
+
+    await loadSeatingData();
+
+    showToast("已新增「第" + nextNumber + "桌」（預設 10 人）");
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("新增圓桌失敗：" + error.message, "error");
+
+  } finally {
+
+    addTableButton.disabled = false;
+
+  }
+
+}
+
+addTableButton.addEventListener("click", addTable);
+
+
+/* =========================================
+   11. 新增舞台、入口、通道
+========================================= */
+
+async function addFloorItem(type) {
+
+  if (!currentWeddingId) return;
+
+  const size = ITEM_SIZES[type];
+  const position = findAvailablePosition(size.width, size.height);
+
+  const item = {
+    id: crypto.randomUUID(),
+    item_type: type,
+    label: ITEM_LABELS[type],
+    pos_x: position.left,
+    pos_y: position.top,
+    width: type === "aisle" ? size.width : null
+  };
+
+  try {
+
+    await insertFloorItemRow(item);
+
+    pushUndo({ type: "add-item", id: item.id });
+
+    renderFloor();
+
+    const created = floorCanvas.querySelector(
+      `[data-item-id="${item.id}"]`
+    );
+
+    selectElement(created);
+
+    warnIfNotSaved();
+
+  } catch (error) {
+
+    console.error(error);
+    floorItems = floorItems.filter(i => i.id !== item.id);
+    showToast("新增失敗：" + error.message, "error");
+
+  }
+
+}
+
+addStageButton.addEventListener("click", () => addFloorItem("stage"));
+addEntranceButton.addEventListener("click", () => addFloorItem("entrance"));
+addAisleButton.addEventListener("click", () => addFloorItem("aisle"));
+
+
+/* =========================================
+   12. 通道長度調整與刪除
+========================================= */
+
+let aisleWidthBeforeChange = null;
+
+aisleLength.addEventListener("pointerdown", function() {
+
+  if (selectedElement && selectedElement.classList.contains("aisle-item")) {
+    aisleWidthBeforeChange = getAisleLength(selectedElement);
+  }
+
+});
+
+aisleLength.addEventListener("input", function() {
+
+  if (!selectedElement || !selectedElement.classList.contains("aisle-item")) {
+    return;
+  }
+
+  const value = Number(aisleLength.value);
+
+  applyAisleShape(
+    selectedElement,
+    value,
+    selectedElement.classList.contains("is-vertical")
+  );
+  aisleLengthValue.textContent = value + " px";
+
+});
+
+// 放開滑桿時才儲存一次
+aisleLength.addEventListener("change", async function() {
+
+  if (!selectedElement || !selectedElement.dataset.itemId) return;
+
+  const id = selectedElement.dataset.itemId;
+  const value = Number(aisleLength.value);
+
+  try {
+
+    await saveItemWidth(id, value);
+
+    if (aisleWidthBeforeChange !== null && aisleWidthBeforeChange !== value) {
+      pushUndo({ type: "resize", id: id, width: aisleWidthBeforeChange });
+    }
+
+    aisleWidthBeforeChange = null;
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("儲存失敗：" + error.message, "error");
+
+  }
+
+});
+
+rotateAisleButton.addEventListener("click", async function() {
+
+  if (!selectedElement || !selectedElement.classList.contains("aisle-item")) return;
+
+  const element = selectedElement;
+  const id = element.dataset.itemId;
+  const length = getAisleLength(element);
+
+  const wasVertical = element.classList.contains("is-vertical");
+  const oldLeft = element.offsetLeft;
+  const oldTop = element.offsetTop;
+
+  // 以中心點為基準旋轉，再限制在場地範圍內
+  const centerX = oldLeft + element.offsetWidth / 2;
+  const centerY = oldTop + element.offsetHeight / 2;
+
+  applyAisleShape(element, length, !wasVertical);
+
+  const newLeft = clamp(
+    snap(centerX - element.offsetWidth / 2), 0, CANVAS_WIDTH - element.offsetWidth
+  );
+  const newTop = clamp(
+    snap(centerY - element.offsetHeight / 2), 0, CANVAS_HEIGHT - element.offsetHeight
+  );
+
+  element.style.left = newLeft + "px";
+  element.style.top = newTop + "px";
+
+  updateAisleControls();
+
+  try {
+
+    await saveItemRotation(id, !wasVertical);
+    await savePosition("item", id, newLeft, newTop);
+
+    pushUndo({
+      type: "rotate", id: id, vertical: wasVertical, x: oldLeft, y: oldTop
+    });
+
+    if (!canSaveRotation) {
+      showToast("通道方向尚未能儲存，重新整理後會恢復橫放（需先執行 SQL）", "error");
+    }
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("儲存失敗：" + error.message, "error");
+
+  }
+
+});
+
+deleteSelectedButton.addEventListener("click", async function() {
+
+  if (!selectedElement || !selectedElement.dataset.itemId) return;
+
+  const id = selectedElement.dataset.itemId;
+  const item = floorItems.find(i => i.id === id);
+
+  if (!item) return;
+
+  try {
+
+    await deleteFloorItemRow(id);
+
+    pushUndo({ type: "delete-item", item: { ...item } });
+
+    selectElement(null);
+    renderFloor();
+
+    showToast("已刪除，可按「復原」找回");
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("刪除失敗：" + error.message, "error");
+
+  }
+
+});
+
+
+/* =========================================
+   13. 場地縮放
+========================================= */
+
+function updateZoom() {
+
+  const centerX =
+    (floorViewport.scrollLeft + floorViewport.clientWidth / 2) / currentZoom;
+
+  const centerY =
+    (floorViewport.scrollTop + floorViewport.clientHeight / 2) / currentZoom;
+
+  floorCanvas.style.zoom = currentZoom;
+
+  zoomLevel.textContent = Math.round(currentZoom * 100) + "%";
+
+  requestAnimationFrame(function() {
+
+    floorViewport.scrollLeft =
+      centerX * currentZoom - floorViewport.clientWidth / 2;
+
+    floorViewport.scrollTop =
+      centerY * currentZoom - floorViewport.clientHeight / 2;
+
+  });
+
+}
+
+zoomInButton.addEventListener("click", function() {
+  currentZoom = Math.min(2, Math.round((currentZoom + 0.1) * 10) / 10);
+  updateZoom();
+});
+
+zoomOutButton.addEventListener("click", function() {
+  currentZoom = Math.max(0.3, Math.round((currentZoom - 0.1) * 10) / 10);
+  updateZoom();
+});
+
+zoomResetButton.addEventListener("click", function() {
+  currentZoom = 1;
+  updateZoom();
+});
+
+// 縮到剛好看得到整個場地
+document.getElementById("zoomFit").addEventListener("click", function() {
+
+  const fit = Math.min(
+    floorViewport.clientWidth / CANVAS_WIDTH,
+    floorViewport.clientHeight / CANVAS_HEIGHT
+  );
+
+  currentZoom = Math.max(0.3, Math.min(1.5, Math.floor(fit * 10) / 10));
+  updateZoom();
+
+});
+
+
+/* =========================================
+   14. 初始設定
+========================================= */
+
+undoButton.disabled = true;
+updateEmptyState();
+
+/* =========================================
+   15. Supabase 登入與資料讀取
+========================================= */
+
+async function initializeSeatingPage() {
+
+  const loginSection = document.getElementById("loginSection");
+  const seatingApp = document.getElementById("seatingApp");
+
+  try {
+
+    const { data, error } =
+      await supabaseClient.auth.getSession();
+
+    if (error) throw error;
+
+    // 尚未登入
+    if (!data.session) {
+
+      loginSection.hidden = false;
+      seatingApp.hidden = true;
+
+      return;
+    }
+
+    loginSection.hidden = true;
+    seatingApp.hidden = false;
+
+    // 取得目前選擇的婚禮 ID
+    const selectedWeddingId =
+      localStorage.getItem("selectedWeddingId");
+
+    if (!selectedWeddingId) {
+      throw new Error("請先回到管理後台選擇婚禮！");
+    }
+
+    // 確認婚禮屬於目前登入者
+    const { data: wedding, error: weddingError } =
+      await supabaseClient
+        .from("weddings")
+        .select("id")
+        .eq("id", selectedWeddingId)
+        .eq("owner_id", data.session.user.id)
+        .single();
+
+    if (weddingError) throw weddingError;
+
+    currentWeddingId = wedding.id;
+
+    await loadSeatingData();
+
+    warnIfNotSaved();
+
+  } catch (error) {
+
+    console.error(error);
+
+    showToast(
+      "座位安排頁面載入失敗：" + error.message,
+      "error"
+    );
+
+  }
+
+}
+
+// 讀取賓客、桌次、場地物件
+async function loadSeatingData() {
+
+  const guestPromise = supabaseClient
+    .from("wedding_guests")
+    .select("id, name, diet, table_id, rsvp_id, rsvp_guest_number, group_id, category")
+    .eq("wedding_id", currentWeddingId)
+    .order("created_at", { ascending: true });
+
+  // 先嘗試連同位置欄位一起讀；若資料庫還沒加欄位，改用舊的讀法
+  let tableResult = await supabaseClient
+    .from("wedding_tables")
+    .select("id, table_number, table_name, category, capacity, pos_x, pos_y")
+    .eq("wedding_id", currentWeddingId)
+    .order("table_number", { ascending: true });
+
+  if (tableResult.error) {
+
+    canSaveTablePosition = false;
+
+    tableResult = await supabaseClient
+      .from("wedding_tables")
+      .select("id, table_number, table_name, category, capacity")
+      .eq("wedding_id", currentWeddingId)
+      .order("table_number", { ascending: true });
+
+  } else {
+
+    canSaveTablePosition = true;
+
+  }
+
+  let itemResult = await supabaseClient
+    .from("wedding_floor_items")
+    .select("id, item_type, label, pos_x, pos_y, width, is_vertical")
+    .eq("wedding_id", currentWeddingId)
+    .order("created_at", { ascending: true });
+
+  // 資料庫還沒加 is_vertical 欄位時，改用舊的讀法（通道只能橫放）
+// =========================================
+// 場地物件資料讀取結果
+// =========================================
+
+if (itemResult.error) {
+
+  canSaveFloorItems = false;
+  canSaveRotation = false;
+  floorItems = [];
+
+  showToast(
+    "場地資料讀取失敗：" + itemResult.error.message,
+    "error"
+  );
+
+} else {
+
+  canSaveFloorItems = true;
+  canSaveRotation = true;
+  floorItems = itemResult.data || [];
+
+}
+
+  let guestResult = await guestPromise;
+
+  // 資料庫還沒加 category 欄位時，改用舊的讀法（賓客類別功能暫時不能存）
+  if (guestResult.error) {
+
+    canSaveGuestCategory = false;
+
+    guestResult = await supabaseClient
+      .from("wedding_guests")
+      .select("id, name, diet, table_id, rsvp_id, rsvp_guest_number, group_id")
+      .eq("wedding_id", currentWeddingId)
+      .order("created_at", { ascending: true });
+
+  } else {
+
+    canSaveGuestCategory = true;
+
+  }
+
+  const ruleResult = await supabaseClient
+    .from("wedding_seat_rules")
+    .select("id, group_a, group_b, rule_type")
+    .eq("wedding_id", currentWeddingId);
+
+  if (ruleResult.error) {
+    canSaveRules = false;
+    ruleData = [];
+  } else {
+    canSaveRules = true;
+    ruleData = ruleResult.data || [];
+  }
+
+  if (guestResult.error) throw guestResult.error;
+  if (tableResult.error) throw tableResult.error;
+
+  guestData = guestResult.data || [];
+  tableData = tableResult.data || [];
+
+  // 讀取每筆 RSVP 的「哪一方親友」（男方親友／女方親友／雙方共同朋友），用來快速分類
+  rsvpSideMap = {};
+
+  try {
+
+    const rsvpResult = await supabaseClient
+      .from("rsvp_responses")
+      .select("id, guest_side")
+      .eq("wedding_id", currentWeddingId);
+
+    if (!rsvpResult.error) {
+      (rsvpResult.data || []).forEach(function(r) {
+        if (r.guest_side) rsvpSideMap[r.id] = r.guest_side;
+      });
+    }
+
+  } catch (rsvpError) {
+    console.warn("RSVP 親友分類讀取失敗：", rsvpError);
+  }
+
+  guestData.forEach(function(guest) {
+    guest.rsvp_side = rsvpSideMap[guest.rsvp_id] || null;
+  });
+
+  renderSeatingGuests();
+  renderFloor();
+  updateSeatingStats();
+
+  if (openedTableId && typeof showTableDetail === "function") {
+    showTableDetail(openedTableId);
+  }
+
+}
+
+
+function renderSeatingGuests() {
+
+  const guestList = document.getElementById("guestList");
+  const guestSearch = document.getElementById("guestSearch");
+  const dietFilter = document.getElementById("dietFilter");
+
+  if (!guestList) return;
+
+  const keyword = guestSearch.value.trim().toLowerCase();
+  const diet = dietFilter.value;
+  const categoryFilterEl = document.getElementById("categoryFilter");
+
+  if (categoryFilterEl) {
+
+    const legacy = Array.from(new Set(
+      guestData.map(function(g) { return g.category; })
+        .filter(function(c) { return c && !CATEGORIES.includes(c); })
+    ));
+
+    const have = Array.from(categoryFilterEl.options).map(function(o) { return o.value; });
+
+    legacy.forEach(function(c) {
+      if (have.includes(c)) return;
+      const option = document.createElement("option");
+      option.value = c;
+      option.textContent = c;
+      categoryFilterEl.appendChild(option);
+    });
+
+  }
+
+  const categoryFilter = categoryFilterEl ? categoryFilterEl.value : "all";
+
+  // 清除已不存在的賓客選取
+  const currentIds = new Set(guestData.map(guest => guest.id));
+
+  selectedGuestIds.forEach(function(id) {
+    if (!currentIds.has(id)) {
+      selectedGuestIds.delete(id);
+    }
+  });
+
+  // 依同行群組整理
+  const guestGroups = {};
+
+  guestData.forEach(function(guest) {
+
+    const groupId = guest.group_id;
+
+    if (!guestGroups[groupId]) {
+      guestGroups[groupId] = [];
+    }
+
+    guestGroups[groupId].push(guest);
+
+  });
+
+  const groups = Object.values(guestGroups)
+    .map(function(group) {
+
+      group.sort(function(a, b) {
+        return (a.rsvp_guest_number || 1) -
+               (b.rsvp_guest_number || 1);
+      });
+
+      const contact = group.find(function(guest) {
+        return guest.rsvp_guest_number === 1;
+      }) || group[0];
+
+      const unassigned = group.filter(function(guest) {
+        return !guest.table_id;
+      });
+
+      const meatCount = unassigned.filter(function(guest) {
+        return guest.diet === "meat";
+      }).length;
+
+      const vegetarianCount = unassigned.filter(function(guest) {
+        return guest.diet === "vegetarian";
+      }).length;
+
+      const category =
+        (group.find(function(guest) { return guest.category; }) || {}).category || null;
+
+      const rsvpSide =
+        (group.find(function(guest) { return guest.rsvp_side; }) || {}).rsvp_side || null;
+
+      return {
+        group: group,
+        contact: contact,
+        category: category,
+        rsvpSide: rsvpSide,
+        unassigned: unassigned,
+        meatCount: meatCount,
+        vegetarianCount: vegetarianCount
+      };
+
+    })
+    .filter(function(item) {
+
+      if (categoryFilter === "all") return true;
+      if (categoryFilter === "none") return !item.category;
+      return item.category === categoryFilter;
+
+    })
+    .filter(function(item) {
+
+      // 全員都已入座的群組，不再顯示在左側
+      return item.unassigned.some(function(guest) {
+
+        const matchName =
+          guest.name.toLowerCase().includes(keyword);
+
+        const matchDiet =
+          diet === "all" || guest.diet === diet;
+
+        return matchName && matchDiet;
+
+      });
+
+    });
+
+  if (groups.length === 0) {
+
+    const allSeated = guestData.length > 0 &&
+      guestData.every(guest => guest.table_id);
+
+    guestList.innerHTML = `
+      <p class="guest-empty">
+        ${allSeated
+          ? "🎉 所有賓客都已安排入座"
+          : "目前沒有符合條件的賓客"}
+      </p>
+    `;
+
+    return;
+
+  }
+
+  guestList.innerHTML = groups.map(function(item) {
+
+    const groupId = item.group[0].group_id;
+    const total = item.group.length;
+    const pendingCount = item.unassigned.length;
+
+    const allSelected = item.unassigned.every(function(guest) {
+      return selectedGuestIds.has(guest.id);
+    });
+
+    const isExpanded = expandedGuestGroupIds.has(groupId);
+
+    const membersHTML = item.unassigned.map(function(guest) {
+
+      const dietLabel =
+        guest.diet === "meat" ? "葷食" :
+        guest.diet === "vegetarian" ? "素食" : "未設定";
+
+      const assigned = !!guest.table_id;
+      const isSelected = selectedGuestIds.has(guest.id);
+
+      return `
+        <div class="guest-group-member">
+
+          <div class="guest-member-info">
+            <span class="guest-member-name">
+              ${escapeHTML(guest.name)}
+            </span>
+
+            <span class="guest-member-diet">
+              ${dietLabel}
+              ・待安排
+            </span>
+          </div>
+
+          <button
+            type="button"
+            class="guest-member-select ${isSelected ? "is-selected" : ""}"
+            data-guest-id="${escapeHTML(guest.id)}"
+          >
+            ${isSelected ? "已選取" : "選取此位"}
+          </button>
+
+        </div>
+      `;
+
+    }).join("");
+
+    return `
+      <div class="guest-group-card
+                  ${allSelected ? "is-selected" : ""}
+                  ${isExpanded ? "is-expanded" : ""}"
+           draggable="true"
+           data-group-id="${escapeHTML(groupId)}">
+
+        <div class="guest-group-top">
+
+          <button
+            type="button"
+            class="guest-group-toggle"
+            aria-expanded="${isExpanded}"
+          >
+
+            <div class="guest-group-main">
+              <strong class="guest-group-contact">
+                ${escapeHTML(item.contact.name)}
+              </strong>
+
+              <span class="guest-group-count">
+                ${pendingCount} 人${pendingCount < total ? "（已入座 " + (total - pendingCount) + "）" : ""}
+              </span>
+            </div>
+
+            <span class="guest-group-arrow">⌄</span>
+
+          </button>
+
+          <button
+            type="button"
+            class="guest-group-select ${allSelected ? "is-selected" : ""}"
+            data-group-id="${escapeHTML(groupId)}"
+          >
+            ${allSelected ? "已選取整組" : "選取整組"}
+          </button>
+
+        </div>
+
+        <div class="guest-group-meta">
+
+          ${item.rsvpSide
+            ? `<span class="rsvp-side-badge" title="賓客在 RSVP 填的分類">RSVP・${escapeHTML(item.rsvpSide)}</span>`
+            : ""}
+
+          <select class="guest-category-select"
+                  data-group-id="${escapeHTML(groupId)}"
+                  title="賓客類別">
+            ${categoryOptionsHTML(item.category, "未分類")}
+          </select>
+
+          ${item.meatCount > 0
+            ? `<span>葷${item.meatCount}</span>`
+            : ""}
+
+          ${item.vegetarianCount > 0
+            ? `<span>素${item.vegetarianCount}</span>`
+            : ""}
+
+        </div>
+
+        <div class="guest-group-details" ${isExpanded ? "" : "hidden"}>
+          ${membersHTML}
+        </div>
+
+      </div>
+    `;
+
+  }).join("");
+
+  // 設定整組賓客的類別
+  guestList.querySelectorAll(".guest-category-select")
+    .forEach(function(select) {
+
+      select.addEventListener("click", function(event) {
+        event.stopPropagation();
+      });
+
+      select.addEventListener("change", async function() {
+        await setGroupCategory(select.dataset.groupId, select.value || null);
+      });
+
+    });
+
+  // 選取整組
+  guestList.querySelectorAll(".guest-group-select")
+    .forEach(function(button) {
+
+      button.addEventListener("click", function() {
+
+        const groupId = button.dataset.groupId;
+
+        const group = guestData.filter(function(guest) {
+          return guest.group_id === groupId && !guest.table_id;
+        });
+
+        const alreadySelected = group.every(function(guest) {
+          return selectedGuestIds.has(guest.id);
+        });
+
+        selectedGuestIds.clear();
+
+        if (!alreadySelected) {
+          group.forEach(function(guest) {
+            selectedGuestIds.add(guest.id);
+          });
+        }
+
+        renderSeatingGuests();
+        updateRoundTableSelectionState();
+
+      });
+
+    });
+
+  // 展開或收合同行群組
+  guestList.querySelectorAll(".guest-group-toggle")
+    .forEach(function(button) {
+
+      button.addEventListener("click", function() {
+
+        const card = button.closest(".guest-group-card");
+        const groupId = card.dataset.groupId;
+
+        if (expandedGuestGroupIds.has(groupId)) {
+          expandedGuestGroupIds.delete(groupId);
+        } else {
+          expandedGuestGroupIds.add(groupId);
+        }
+
+        renderSeatingGuests();
+
+      });
+
+    });
+
+  // 單獨選取賓客
+  guestList.querySelectorAll(".guest-member-select")
+    .forEach(function(button) {
+
+      button.addEventListener("click", function() {
+
+        const guestId = button.dataset.guestId;
+
+        const alreadySelected =
+          selectedGuestIds.has(guestId);
+
+        selectedGuestIds.clear();
+
+        if (!alreadySelected) {
+          selectedGuestIds.add(guestId);
+        }
+
+        renderSeatingGuests();
+        updateRoundTableSelectionState();
+
+      });
+
+    });
+
+  // 保留原本拖曳整組功能
+  guestList.querySelectorAll(".guest-group-card")
+    .forEach(function(card) {
+
+      card.addEventListener("dragstart", function(event) {
+
+        draggingGroupId = card.dataset.groupId;
+
+        event.dataTransfer.setData(
+          "text/plain",
+          draggingGroupId
+        );
+
+        event.dataTransfer.effectAllowed = "move";
+
+        card.classList.add("is-dragging");
+
+      });
+
+      card.addEventListener("dragend", function() {
+
+        card.classList.remove("is-dragging");
+
+        draggingGroupId = null;
+
+      });
+
+    });
+
+}
+
+
+/* =========================================
+   17. 點選圓桌或拖曳群組來安排座位
+========================================= */
+
+// 更新圓桌是否可以接收賓客；類別相同的桌子會特別標示
+function updateRoundTableSelectionState() {
+
+  const hasSelectedGuests = selectedGuestIds.size > 0;
+
+  const categories = new Set(
+    guestData
+      .filter(function(guest) { return selectedGuestIds.has(guest.id); })
+      .map(function(guest) { return guest.category || null; })
+  );
+
+  const selectedCategory =
+    categories.size === 1 ? Array.from(categories)[0] : null;
+
+  floorCanvas.querySelectorAll(".round-table[data-db-table='true']")
+    .forEach(function(element) {
+
+      const table = tableData.find(function(t) {
+        return t.id === element.dataset.tableId;
+      });
+
+      element.classList.toggle("can-assign", hasSelectedGuests);
+
+      element.classList.toggle(
+        "category-match",
+        hasSelectedGuests && !!selectedCategory &&
+          !!table && table.category === selectedCategory
+      );
+
+    });
+
+}
+
+// 設定整組賓客的類別
+async function setGroupCategory(groupId, category) {
+
+  if (!canSaveGuestCategory) {
+    showToast("尚未啟用賓客類別功能，請先執行 SQL 設定。", "error");
+    await loadSeatingData();
+    return;
+  }
+
+  const { error } = await supabaseClient
+    .from("wedding_guests")
+    .update({ category: category })
+    .eq("group_id", groupId)
+    .eq("wedding_id", currentWeddingId);
+
+  if (error) {
+    showToast("儲存失敗：" + error.message, "error");
+    return;
+  }
+
+  await loadSeatingData();
+
+}
+
+// 執行賓客分桌
+async function assignGuestsToTable(guests, tableId) {
+
+  if (!guests || guests.length === 0 || !tableId) return;
+
+  const targetTable = tableData.find(function(table) {
+    return table.id === tableId;
+  });
+
+  if (!targetTable) return;
+
+  const guestIds = guests.map(guest => guest.id);
+
+  // 計算目標桌目前人數，不重複計算這次要移動的賓客
+  const assignedCount = guestData.filter(function(guest) {
+    return guest.table_id === tableId && !guestIds.includes(guest.id);
+  }).length;
+
+  const remainingSeats = targetTable.capacity - assignedCount;
+  const tableName = getTableName(targetTable);
+
+  if (guests.length > remainingSeats) {
+
+    showToast(
+      tableName + " 只剩 " + Math.max(0, remainingSeats) +
+      " 個位子，但您選了 " + guests.length + " 位，請換一桌。",
+      "error"
+    );
+
+    return;
+
+  }
+
+  const { data, error } = await supabaseClient
+    .from("wedding_guests")
+    .update({ table_id: tableId })
+    .in("id", guestIds)
+    .eq("wedding_id", currentWeddingId)
+    .select("id, table_id");
+
+  if (error) {
+    showToast("安排失敗：" + error.message, "error");
+    return;
+  }
+
+  if (!data || data.length !== guestIds.length) {
+
+    showToast("有部分賓客沒有更新成功，已重新讀取最新資料。", "error");
+    selectedGuestIds.clear();
+    await loadSeatingData();
+    return;
+
+  }
+
+  selectedGuestIds.clear();
+
+  try {
+
+    await loadSeatingData();
+
+    const conflicts = getTableConflicts(tableId);
+
+    if (conflicts.length > 0) {
+      showToast(
+        "已安排，但注意：「" + conflicts[0][0] + "」與「" + conflicts[0][1] +
+        "」設定為不要同桌。",
+        "error"
+      );
+    } else {
+      showToast("已安排到「" + tableName + "」");
+    }
+
+  } catch (reloadError) {
+
+    showToast("已安排，但重新讀取失敗，請重新整理頁面。", "error");
+
+  }
+
+}
+
+// 點選圓桌安排目前選取的賓客
+async function assignSelectedGuestsToTable(tableId) {
+
+  if (selectedGuestIds.size === 0) return;
+
+  const selectedGuests = guestData.filter(function(guest) {
+    return selectedGuestIds.has(guest.id);
+  });
+
+  await assignGuestsToTable(selectedGuests, tableId);
+
+}
+
+// 拖曳整組賓客到圓桌
+async function assignGroupToTable(groupId, tableId) {
+
+  const groupGuests = guestData.filter(function(guest) {
+    return guest.group_id === groupId && !guest.table_id;
+  });
+
+  await assignGuestsToTable(groupGuests, tableId);
+
+}
+
+
+/* =========================================
+   17-2. 點桌子查看名單，把人移回左側
+========================================= */
+
+let openedTableId = null;
+
+document.addEventListener("keydown", function(event) {
+  if (event.key === "Escape") {
+    if (!autoSeatModal.hidden) closeAutoSeatModal();
+    if (!rulesModal.hidden) closeRulesModal();
+    const box = document.getElementById("tableDetail");
+    if (box && !box.hidden) {
+      box.hidden = true;
+      openedTableId = null;
+    }
+  }
+});
+
+function showTableDetail(tableId) {
+
+  openedTableId = tableId;
+
+  const box = document.getElementById("tableDetail");
+  if (!box) return;
+
+  const table = tableData.find(t => t.id === tableId);
+
+  if (!table) {
+    box.hidden = true;
+    return;
+  }
+
+  const guests = guestData.filter(g => g.table_id === tableId);
+
+  box.hidden = false;
+
+  box.innerHTML = `
+    <div class="table-detail-card">
+      <div class="table-detail-head">
+        <strong>${escapeHTML(getTableName(table))}</strong>
+        <span>${guests.length} / ${table.capacity} 人${
+          tableVegCount(tableId) > 0 ? "・素食 " + tableVegCount(tableId) : ""
+        }</span>
+        <button type="button" id="closeTableDetail">✕</button>
+      </div>
+      ${getTableConflicts(tableId).map(function(pair) {
+        return '<p class="conflict-note">⚠ 「' + escapeHTML(pair[0]) + '」與「' +
+          escapeHTML(pair[1]) + '」設定為不要同桌</p>';
+      }).join("")}
+
+      <div class="table-edit-row">
+        <input type="text" id="tableNameInput" value="${escapeHTML(getTableName(table))}" placeholder="桌名">
+        <input type="number" id="tableCapacityInput" min="1" value="${table.capacity}" title="容納人數">
+        <button type="button" id="saveTableInfoButton">儲存</button>
+      </div>
+      <select id="tableCategorySelect" class="table-category-select">
+        ${categoryOptionsHTML(table.category || "", "桌次分類（未設定）", TABLE_CATEGORIES)}
+      </select>
+      ${guests.length === 0
+        ? '<p class="table-detail-empty">尚無賓客</p>'
+        : guests.map(g => `
+          <div class="table-detail-row">
+            <span>${escapeHTML(g.name)}・${g.diet === "meat" ? "葷" : g.diet === "vegetarian" ? "素" : "未設定"}</span>
+            <button type="button" class="unseat-button" data-guest-id="${escapeHTML(g.id)}">
+              移出
+            </button>
+          </div>`).join("")}
+      <button type="button" id="deleteTableButton" class="delete-table-button"
+        ${guests.length > 0 ? "disabled" : ""}>
+        ${guests.length > 0 ? "請先移出所有賓客才能刪除此桌" : "刪除這桌"}
+      </button>
+    </div>
+  `;
+
+  function closeDetail() {
+    box.hidden = true;
+    openedTableId = null;
+  }
+
+  box.querySelector("#tableCategorySelect").addEventListener("change", async function(event) {
+
+    const value = event.target.value || null;
+
+    const { error } = await supabaseClient
+      .from("wedding_tables")
+      .update({ category: value })
+      .eq("id", tableId)
+      .eq("wedding_id", currentWeddingId);
+
+    if (error) {
+      showToast("更新分類失敗：" + error.message, "error");
+      return;
+    }
+
+    await loadSeatingData();
+    showToast("已更新桌次分類");
+
+  });
+
+  box.querySelector("#saveTableInfoButton").addEventListener("click", async function() {
+
+    const name = box.querySelector("#tableNameInput").value.trim();
+    const capacity = parseInt(box.querySelector("#tableCapacityInput").value, 10);
+
+    if (!name || !(capacity >= 1)) {
+      showToast("桌名不能空白，人數至少 1 人", "error");
+      return;
+    }
+
+    if (capacity < guests.length) {
+      showToast("這桌已有 " + guests.length + " 人，人數不能少於此數", "error");
+      return;
+    }
+
+    const { error } = await supabaseClient
+      .from("wedding_tables")
+      .update({ table_name: name, capacity: capacity })
+      .eq("id", tableId)
+      .eq("wedding_id", currentWeddingId);
+
+    if (error) {
+      showToast("儲存失敗：" + error.message, "error");
+      return;
+    }
+
+    await loadSeatingData();
+    showToast("已儲存");
+
+  });
+
+  box.querySelector("#deleteTableButton").addEventListener("click", async function() {
+
+    if (guests.length > 0) return;
+
+    if (!window.confirm("確定刪除「" + getTableName(table) + "」？")) return;
+
+    const { error } = await supabaseClient
+      .from("wedding_tables")
+      .delete()
+      .eq("id", tableId)
+      .eq("wedding_id", currentWeddingId);
+
+    if (error) {
+      showToast("刪除失敗：" + error.message, "error");
+      return;
+    }
+
+    box.hidden = true;
+    openedTableId = null;
+    await loadSeatingData();
+    showToast("已刪除");
+
+  });
+
+  box.querySelector("#closeTableDetail").addEventListener("click", closeDetail);
+
+  // 點彈窗外面的空白處也可以關閉
+  box.addEventListener("click", function(event) {
+    if (event.target === box) closeDetail();
+  });
+
+  box.querySelectorAll(".unseat-button").forEach(function(btn) {
+    btn.addEventListener("click", async function() {
+
+      const guest = guestData.find(g => g.id === btn.dataset.guestId);
+      if (!guest) return;
+
+      const { error } = await supabaseClient
+        .from("wedding_guests")
+        .update({ table_id: null })
+        .eq("id", guest.id)
+        .eq("wedding_id", currentWeddingId);
+
+      if (error) {
+        showToast("移出失敗：" + error.message, "error");
+        return;
+      }
+
+      await loadSeatingData();
+      showTableDetail(tableId);
+      showToast("已移回待安排");
+
+    });
+  });
+
+}
+
+
+/* =========================================
+   18. 統計數字、搜尋、登出、啟動
+========================================= */
+
+// 依目前進度，告訴新人「下一步按哪裡」
+function updateGuide() {
+
+  const bar = document.getElementById("guideBar");
+  if (!bar) return;
+
+  const buttons = {
+    quick: document.getElementById("seatWizardButton"),
+    tidy: document.getElementById("tidyTablesButton"),
+    print: document.getElementById("printButton")
+  };
+
+  Object.values(buttons).forEach(function(b) { if (b) b.classList.remove("is-next"); });
+
+  const total = guestData.length;
+  const pending = guestData.filter(function(g) { return !g.table_id; });
+  const unclassified = pending.filter(function(g) { return !g.category && !g.rsvp_side; }).length;
+
+  let step = "";
+  let text = "";
+  let next = null;
+
+  if (total === 0) {
+
+    step = "!";
+    text = "目前還沒有賓客。賓客在喜帖回覆「出席」後，會自動出現在左側。";
+
+  } else if (pending.length > 0) {
+
+    step = "1";
+
+    const sidePending = { "男方親友": 0, "女方親友": 0, "雙方共同朋友": 0 };
+    pending.forEach(function(g) { if (sidePending[g.rsvp_side] !== undefined) sidePending[g.rsvp_side]++; });
+
+    text = "按「① 依親友分桌」：先選男方親友，把賓客放進桌群組（親戚、同學、同事…），再按「一鍵安排」；女方、共同朋友也一樣。" +
+      "目前待安排：男方 " + sidePending["男方親友"] + " 位、女方 " + sidePending["女方親友"] +
+      " 位、共同朋友 " + sidePending["雙方共同朋友"] + " 位。";
+
+    if (tableData.length === 0 && unclassified === 0) text += "";
+
+    next = buttons.quick;
+
+  } else if (floorItems.length === 0) {
+
+    step = "2";
+    text = "賓客都分好桌了！接著排場地：按「🧹 整齊排列桌次」，再加舞台、入口，拖曳微調。完成後按「🖨 列印／PDF」。";
+    next = buttons.tidy;
+
+  } else {
+
+    step = "✓";
+    text = "全部排好了！點圓桌可以檢查或調整，滿意後按「🖨 列印／PDF」或「⬇ 匯出名單」。";
+    next = buttons.print;
+
+  }
+
+  bar.innerHTML =
+    '<span class="guide-step">' + step + '</span><span>' + text + '</span>';
+
+  if (next) next.classList.add("is-next");
+
+}
+
+function updateSeatingStats() {
+
+  const assignedCount = guestData.filter(guest => guest.table_id).length;
+
+  document.getElementById("totalGuests").textContent = guestData.length;
+  document.getElementById("assignedGuests").textContent = assignedCount;
+  document.getElementById("unassignedGuests").textContent =
+    guestData.length - assignedCount;
+  document.getElementById("totalTables").textContent = tableData.length;
+
+  updateGuide();
+
+}
+
+document.getElementById("guestSearch")
+  .addEventListener("input", renderSeatingGuests);
+
+document.getElementById("dietFilter")
+  .addEventListener("change", renderSeatingGuests);
+
+document.getElementById("categoryFilter")
+  .addEventListener("change", renderSeatingGuests);
+
+// 類別篩選的選項由 CATEGORIES 產生，不用另外在 HTML 維護
+CATEGORIES.forEach(function(category) {
+
+  const option = document.createElement("option");
+  option.value = category;
+  option.textContent = category;
+
+  document.getElementById("categoryFilter").appendChild(option);
+
+});
+
+document.getElementById("logoutButton")
+  .addEventListener("click", async function() {
+
+    const { error } = await supabaseClient.auth.signOut();
+
+    if (error) {
+      showToast("登出失敗：" + error.message, "error");
+      return;
+    }
+
+    window.location.href = "./admin.html";
+
+  });
+
+initializeSeatingPage();
+
+/* =========================================
+   19. 自動排桌建議（先預覽，確認後才套用）
+========================================= */
+
+const autoSeatModal = document.getElementById("autoSeatModal");
+
+function dietLabel(diet) {
+  return diet === "meat" ? "葷" : diet === "vegetarian" ? "素" : "?";
+}
+
+// 依類別、同行群組、桌子容量，算出一份排桌草稿（不會寫入資料庫）
+function buildAutoSeatPlan(vegCluster) {
+
+  const tables = tableData.slice().sort(function(a, b) {
+    return a.table_number - b.table_number;
+  });
+
+  const remaining = new Map();
+  const tableCategory = new Map();
+  const tableVeg = new Map();
+
+  tables.forEach(function(table) {
+
+    const seated = guestData.filter(function(g) {
+      return g.table_id === table.id;
+    });
+
+    remaining.set(table.id, table.capacity - seated.length);
+
+    tableVeg.set(table.id, seated.filter(function(g) {
+      return g.diet === "vegetarian";
+    }).length);
+
+    const seatedCategory =
+      (seated.find(function(g) { return g.category; }) || {}).category || null;
+
+    tableCategory.set(table.id, table.category || seatedCategory);
+
+  });
+
+  // 整理成同行群組
+  const byGroup = {};
+
+  guestData.forEach(function(guest) {
+    (byGroup[guest.group_id] = byGroup[guest.group_id] || []).push(guest);
+  });
+
+  const apartMap = new Map();
+
+  ruleData.filter(function(r) { return r.rule_type === "apart"; }).forEach(function(r) {
+    if (!apartMap.has(r.group_a)) apartMap.set(r.group_a, new Set());
+    if (!apartMap.has(r.group_b)) apartMap.set(r.group_b, new Set());
+    apartMap.get(r.group_a).add(r.group_b);
+    apartMap.get(r.group_b).add(r.group_a);
+  });
+
+  const seatedTablesOf = {};
+
+  guestData.forEach(function(g) {
+    if (!g.table_id) return;
+    (seatedTablesOf[g.group_id] = seatedTablesOf[g.group_id] || []).push(g.table_id);
+  });
+
+  let groups = Object.values(byGroup)
+    .map(function(members) {
+
+      members.sort(function(a, b) {
+        return (a.rsvp_guest_number || 1) - (b.rsvp_guest_number || 1);
+      });
+
+      return {
+        groupIds: [members[0].group_id],
+        apart: new Set(apartMap.get(members[0].group_id) || []),
+        members: null,
+        pending: members.filter(function(g) { return !g.table_id; }),
+        seatedTableIds: Array.from(new Set(
+          members.filter(function(g) { return g.table_id; })
+                 .map(function(g) { return g.table_id; })
+        )),
+        category:
+          (members.find(function(g) { return g.category; }) || {}).category || null,
+        contact:
+          members.find(function(g) { return g.rsvp_guest_number === 1; }) || members[0]
+      };
+
+    })
+    .filter(function(group) { return group.pending.length > 0; })
+    .filter(function(group) { return !autoSeatScope || autoSeatScope(group); });
+
+  // 同桌規則的準備：每桌目前有哪些同行、每組不能同桌的對象
+  const tableGroups = new Map();
+
+  tables.forEach(function(t) {
+    tableGroups.set(t.id, new Set(
+      guestData.filter(function(g) { return g.table_id === t.id; })
+               .map(function(g) { return g.group_id; })
+    ));
+  });
+
+  function hasConflict(group, tableId) {
+    const present = tableGroups.get(tableId);
+    return Array.from(group.apart).some(function(id) { return present.has(id); });
+  }
+
+  const plan = new Map();      // tableId -> [{ group, guests }]
+  const unplaced = [];
+  const designated = [];       // 這次新設為「素食桌」的桌子
+  const vegTableIds = new Set();
+
+  // 素食者集中：把所有素食者先排進素食桌，其餘的人再照一般規則排
+  if (vegCluster) {
+
+    const vegEntries = [];
+
+    groups.forEach(function(group) {
+
+      const veg = group.pending.filter(function(g) { return g.diet === "vegetarian"; });
+
+      if (veg.length === 0) return;
+
+      vegEntries.push({
+        group: group,
+        guests: veg,
+        vegPull: true,
+        mixed: veg.length < group.pending.length
+      });
+
+      group.pending = group.pending.filter(function(g) { return g.diet !== "vegetarian"; });
+
+    });
+
+    if (vegEntries.length > 0) {
+
+      const vegTables = tables.filter(function(t) { return t.category === "素食桌"; });
+
+      const needSeats = vegEntries.reduce(function(n, e) { return n + e.guests.length; }, 0);
+
+      let freeSeats = vegTables.reduce(function(n, t) { return n + remaining.get(t.id); }, 0);
+
+      // 素食桌不夠時，拿「還沒有人坐、也沒設分類」的空桌來當素食桌
+      tables.forEach(function(t) {
+
+        if (freeSeats >= needSeats) return;
+        if (t.category && t.category !== "其他") return;
+        if (remaining.get(t.id) !== t.capacity) return;
+
+        vegTables.push(t);
+        designated.push({ id: t.id, prev: t.category || null });
+        freeSeats += remaining.get(t.id);
+
+      });
+
+      vegTables.forEach(function(t) { vegTableIds.add(t.id); });
+
+      vegEntries
+        .sort(function(a, b) { return b.guests.length - a.guests.length; })
+        .forEach(function(entry) {
+
+          const need = entry.guests.length;
+
+          const target = vegTables
+            .filter(function(t) {
+              return remaining.get(t.id) >= need && !hasConflict(entry.group, t.id);
+            })
+            .sort(function(a, b) {
+              return (remaining.get(a.id) - need) - (remaining.get(b.id) - need) ||
+                     a.table_number - b.table_number;
+            })[0];
+
+          if (!target) {
+            unplaced.push({
+              contact: entry.group.contact,
+              pending: entry.guests,
+              category: "素食"
+            });
+            return;
+          }
+
+          remaining.set(target.id, remaining.get(target.id) - need);
+          tableVeg.set(target.id, (tableVeg.get(target.id) || 0) + need);
+          entry.group.groupIds.forEach(function(id) { tableGroups.get(target.id).add(id); });
+
+          if (!plan.has(target.id)) plan.set(target.id, []);
+          plan.get(target.id).push(entry);
+
+        });
+
+    }
+
+    groups = groups.filter(function(group) { return group.pending.length > 0; });
+
+  }
+
+  // 「要同桌」的群組，合併成一個整體一起排
+  const togetherRules = ruleData.filter(function(r) { return r.rule_type === "together"; });
+
+  if (togetherRules.length > 0) {
+
+    const byId = new Map();
+    const parent = new Map();
+
+    groups.forEach(function(g) {
+      byId.set(g.groupIds[0], g);
+      parent.set(g.groupIds[0], g.groupIds[0]);
+    });
+
+    function find(x) {
+      while (parent.get(x) !== x) {
+        parent.set(x, parent.get(parent.get(x)));
+        x = parent.get(x);
+      }
+      return x;
+    }
+
+    togetherRules.forEach(function(r) {
+
+      const hasA = byId.has(r.group_a);
+      const hasB = byId.has(r.group_b);
+
+      if (hasA && hasB) {
+        parent.set(find(r.group_a), find(r.group_b));
+      } else if (hasA || hasB) {
+        // 對方已經全部入座：這組優先去對方所在的桌子
+        const mine = byId.get(hasA ? r.group_a : r.group_b);
+        (seatedTablesOf[hasA ? r.group_b : r.group_a] || []).forEach(function(t) {
+          if (!mine.seatedTableIds.includes(t)) mine.seatedTableIds.push(t);
+        });
+      }
+
+    });
+
+    const clusters = new Map();
+
+    groups.forEach(function(g) {
+      const root = find(g.groupIds[0]);
+      if (!clusters.has(root)) clusters.set(root, []);
+      clusters.get(root).push(g);
+    });
+
+    groups = Array.from(clusters.values()).map(function(list) {
+
+      if (list.length === 1) return list[0];
+
+      return {
+        groupIds: list.reduce(function(a, g) { return a.concat(g.groupIds); }, []),
+        apart: new Set(list.reduce(function(a, g) { return a.concat(Array.from(g.apart)); }, [])),
+        members: list,
+        pending: list.reduce(function(a, g) { return a.concat(g.pending); }, []),
+        seatedTableIds: Array.from(new Set(
+          list.reduce(function(a, g) { return a.concat(g.seatedTableIds); }, [])
+        )),
+        category: (list.find(function(g) { return g.category; }) || {}).category || null,
+        contact: { name: list.map(function(g) { return g.contact.name; }).join("＋") }
+      };
+
+    });
+
+  }
+
+  // 主桌先排，再依類別順序；同類別人數多的先排
+  function rank(group) {
+    return categoryRank(group.category);
+  }
+
+  groups.sort(function(a, b) {
+    return rank(a) - rank(b) || b.pending.length - a.pending.length;
+  });
+
+  // 有素食的同行，優先放進「已經有素食」的桌子，讓素食集中、餐廳好備餐
+  function bestFit(candidates, need, hasVeg) {
+
+    function vegRank(table) {
+      return hasVeg && tableVeg.get(table.id) > 0 ? 0 : 1;
+    }
+
+    return candidates.slice().sort(function(a, b) {
+      return vegRank(a) - vegRank(b) ||
+             (remaining.get(a.id) - need) - (remaining.get(b.id) - need) ||
+             a.table_number - b.table_number;
+    })[0] || null;
+
+  }
+
+  // 排不進去的「要同桌」組合，會拆回原本的各組再試一次
+  const queue = groups.slice();
+  const brokenTogether = [];
+
+  for (let qi = 0; qi < queue.length; qi++) { (function(group) {
+
+    const need = group.pending.length;
+
+    const vegInGroup = group.pending.filter(function(g) {
+      return g.diet === "vegetarian";
+    }).length;
+
+    function fits(table) {
+      return remaining.get(table.id) >= need && !hasConflict(group, table.id);
+    }
+
+    // 1. 同行已有人入座的桌子
+    let target = tables.find(function(t) {
+      return group.seatedTableIds.includes(t.id) && fits(t);
+    }) || null;
+
+    // 2. 類別相同的桌子
+    if (!target && group.category) {
+      target = bestFit(tables.filter(function(t) {
+        return t.category === group.category && fits(t);
+      }), need, vegInGroup > 0);
+    }
+
+    // 3. 沒有指定類別的桌子（不混不同類別、不佔用主桌）
+    if (!target && group.category !== "主桌") {
+      target = bestFit(tables.filter(function(t) {
+
+        if (!fits(t)) return false;
+        if (t.category === "主桌") return false;
+        if (t.category && t.category !== "其他") return false;
+        if (vegTableIds.has(t.id)) return false;
+
+        const current = tableCategory.get(t.id);
+        return !current || !group.category || current === group.category;
+
+      }), need, vegInGroup > 0);
+    }
+
+    if (!target) {
+
+      if (group.members) {
+        brokenTogether.push(group.contact.name);
+        group.members.forEach(function(m) { queue.push(m); });
+      } else {
+        unplaced.push(group);
+      }
+
+      return;
+
+    }
+
+    remaining.set(target.id, remaining.get(target.id) - need);
+    tableVeg.set(target.id, (tableVeg.get(target.id) || 0) + vegInGroup);
+    group.groupIds.forEach(function(id) { tableGroups.get(target.id).add(id); });
+
+    if (!tableCategory.get(target.id) && group.category) {
+      tableCategory.set(target.id, group.category);
+    }
+
+    if (!plan.has(target.id)) plan.set(target.id, []);
+    plan.get(target.id).push({ group: group, guests: group.pending });
+
+  })(queue[qi]); }
+
+  return {
+    plan: plan,
+    unplaced: unplaced,
+    tables: tables,
+    designated: designated,
+    brokenTogether: brokenTogether
+  };
+
+}
+
+let pendingAutoSeatPlan = null;
+let autoSeatScope = null;   // 設定後，自動排桌只處理符合條件的賓客組（依親友分桌用）
+
+function closeAutoSeatModal() {
+  autoSeatModal.hidden = true;
+  pendingAutoSeatPlan = null;
+  autoSeatScope = null;
+}
+
+function openAutoSeatPreview(vegCluster) {
+
+  if (vegCluster === undefined || typeof vegCluster !== "boolean") {
+    vegCluster = true;   // 預設：素食者集中
+  }
+
+  if (tableData.length === 0) {
+    showToast("請先新增圓桌", "error");
+    return;
+  }
+
+  const result = buildAutoSeatPlan(vegCluster);
+  result.vegCluster = vegCluster;
+  pendingAutoSeatPlan = result;
+
+  const placedCount = Array.from(result.plan.values())
+    .reduce(function(sum, entries) {
+      return sum + entries.reduce(function(n, e) { return n + e.guests.length; }, 0);
+    }, 0);
+
+  const unplacedCount = result.unplaced
+    .reduce(function(n, g) { return n + g.pending.length; }, 0);
+
+  if (placedCount === 0 && unplacedCount === 0) {
+    showToast("沒有待安排的賓客");
+    return;
+  }
+
+  const hasAnyCategory = guestData.some(function(g) { return g.category; });
+
+  // 有多少素食者被迫與同行的家人分開
+  const splitCount = Array.from(result.plan.values()).reduce(function(n, entries) {
+    return n + entries.reduce(function(m, e) {
+      return m + (e.vegPull && e.mixed ? e.guests.length : 0);
+    }, 0);
+  }, 0);
+
+  const tablesHTML = result.tables
+    .filter(function(table) { return result.plan.has(table.id); })
+    .map(function(table) {
+
+      const entries = result.plan.get(table.id);
+      const added = entries.reduce(function(n, e) { return n + e.guests.length; }, 0);
+      const current = guestData.filter(function(g) { return g.table_id === table.id; }).length;
+
+      const vegTotal = tableVegCount(table.id) + entries.reduce(function(n, e) {
+        return n + e.guests.filter(function(g) { return g.diet === "vegetarian"; }).length;
+      }, 0);
+
+      return `
+        <div class="auto-seat-table">
+          <div class="auto-seat-table-head">
+            <strong>${escapeHTML(getTableName(table))}</strong>
+            ${table.category
+              ? `<em class="table-category">${escapeHTML(table.category)}</em>`
+              : result.designated.some(function(d) { return d.id === table.id; })
+                ? '<em class="table-category">素食桌（新設）</em>'
+                : ""}
+            <span>＋${added} 人（${current + added} / ${table.capacity}）${vegTotal > 0 ? "・素食 " + vegTotal : ""}</span>
+          </div>
+          ${entries.map(function(e) {
+
+            if (e.vegPull) {
+              return `<div class="auto-seat-row">
+                ${e.guests.map(function(g) { return escapeHTML(g.name); }).join("、")}
+                <small>素食${e.mixed ? "・與「" + escapeHTML(e.group.contact.name) + "」同行分開" : ""}</small>
+              </div>`;
+            }
+
+            return `<div class="auto-seat-row">
+              ${escapeHTML(e.group.contact.name)}${e.guests.length > 1 ? " 等 " + e.guests.length + " 人" : ""}
+              ${e.group.category ? `<small>${escapeHTML(e.group.category)}</small>` : ""}
+            </div>`;
+
+          }).join("")}
+        </div>`;
+
+    }).join("");
+
+  const unplacedHTML = unplacedCount === 0 ? "" : `
+    <div class="auto-seat-unplaced">
+      <strong>以下 ${unplacedCount} 人排不進去，請手動處理或新增圓桌：</strong>
+      ${result.unplaced.map(function(g) {
+
+        const maxCapacity = Math.max.apply(null, tableData.map(function(t) { return t.capacity; }));
+
+        const reason =
+          g.pending.length > maxCapacity ? "人數超過單桌容量，需手動拆桌"
+          : g.category && !tableData.some(function(t) { return t.category === g.category; })
+            ? "沒有「" + g.category + "」類別的桌子"
+            : g.apart && g.apart.size > 0
+              ? "空位不足，或受「不要同桌」限制"
+              : "空位不足";
+
+        return `<div class="auto-seat-row">${escapeHTML(g.contact.name)}
+          ${g.pending.length > 1 ? "等 " + g.pending.length + " 人" : ""}
+          <small>${escapeHTML(reason)}</small></div>`;
+
+      }).join("")}
+    </div>`;
+
+  autoSeatModal.hidden = false;
+
+  autoSeatModal.innerHTML = `
+    <div class="table-detail-card auto-seat-card">
+      <div class="table-detail-head">
+        <strong>自動排桌建議</strong>
+        <span>可安排 ${placedCount} 人</span>
+        <button type="button" id="closeAutoSeat">✕</button>
+      </div>
+      <label class="auto-seat-option">
+        <input type="checkbox" id="vegClusterOption" ${vegCluster ? "checked" : ""}>
+        素食者集中到素食桌（推薦）
+      </label>
+      ${vegCluster && splitCount > 0
+        ? '<p class="auto-seat-note">有 ' + splitCount + ' 位素食者會與同行家人分開坐；不想分開請取消勾選。</p>'
+        : ""}
+      ${result.brokenTogether.length > 0
+        ? '<p class="auto-seat-note">⚠ 這些「要同桌」放不進同一桌，已分開安排：' +
+          result.brokenTogether.map(escapeHTML).join("；") + '</p>'
+        : ""}
+      ${hasAnyCategory ? "" : '<p class="table-detail-empty">賓客尚未設定類別，會依人數把桌子排滿。</p>'}
+      ${tablesHTML || '<p class="table-detail-empty">沒有可以安排的桌子</p>'}
+      ${unplacedHTML}
+      <div class="auto-seat-actions">
+        <button type="button" id="cancelAutoSeat">取消</button>
+        <button type="button" id="applyAutoSeat" ${placedCount === 0 ? "disabled" : ""}>
+          套用建議
+        </button>
+      </div>
+    </div>
+  `;
+
+  autoSeatModal.querySelector("#vegClusterOption").addEventListener("change", function(event) {
+    openAutoSeatPreview(event.target.checked);
+  });
+
+  autoSeatModal.querySelector("#closeAutoSeat").addEventListener("click", closeAutoSeatModal);
+  autoSeatModal.querySelector("#cancelAutoSeat").addEventListener("click", closeAutoSeatModal);
+  autoSeatModal.querySelector("#applyAutoSeat").addEventListener("click", applyAutoSeatPlan);
+
+}
+
+autoSeatModal.addEventListener("click", function(event) {
+  if (event.target === autoSeatModal) closeAutoSeatModal();
+});
+
+async function applyAutoSeatPlan() {
+
+  if (!pendingAutoSeatPlan) return;
+
+  const applyButton = autoSeatModal.querySelector("#applyAutoSeat");
+  applyButton.disabled = true;
+
+  const allIds = [];
+  const designated = pendingAutoSeatPlan.designated || [];
+  const designatedDone = [];
+
+  try {
+
+    for (const d of designated) {
+
+      const { error } = await supabaseClient
+        .from("wedding_tables")
+        .update({ category: "素食桌" })
+        .eq("id", d.id)
+        .eq("wedding_id", currentWeddingId);
+
+      if (error) throw error;
+
+      designatedDone.push(d);
+
+    }
+
+    for (const [tableId, entries] of pendingAutoSeatPlan.plan) {
+
+      const ids = entries.flatMap(function(e) {
+        return e.guests.map(function(g) { return g.id; });
+      });
+
+      const { error } = await supabaseClient
+        .from("wedding_guests")
+        .update({ table_id: tableId })
+        .in("id", ids)
+        .eq("wedding_id", currentWeddingId);
+
+      if (error) throw error;
+
+      allIds.push(...ids);
+
+    }
+
+    pushUndo({ type: "auto-seat", ids: allIds, designated: designated });
+
+    closeAutoSeatModal();
+    await loadSeatingData();
+    showToast("已安排 " + allIds.length + " 位賓客，不滿意可按「復原」");
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("套用失敗：" + error.message, "error");
+
+    // 失敗時把已寫入的部分還原，避免只排一半
+    for (const d of designatedDone) {
+      await supabaseClient
+        .from("wedding_tables")
+        .update({ category: d.prev })
+        .eq("id", d.id)
+        .eq("wedding_id", currentWeddingId);
+    }
+
+    if (allIds.length > 0) {
+      await supabaseClient
+        .from("wedding_guests")
+        .update({ table_id: null })
+        .in("id", allIds)
+        .eq("wedding_id", currentWeddingId);
+    }
+
+    closeAutoSeatModal();
+    await loadSeatingData();
+
+  }
+
+}
+
+
+
+/* =========================================
+   20. 列印／匯出 PDF 與餐廳名單
+========================================= */
+
+function getSeatedGuestsByTable() {
+
+  return tableData
+    .slice()
+    .sort(function(a, b) { return a.table_number - b.table_number; })
+    .map(function(table) {
+
+      return {
+        table: table,
+        guests: guestData.filter(function(g) { return g.table_id === table.id; })
+      };
+
+    });
+
+}
+
+function printSeatingChart() {
+
+  const elements = Array.from(floorCanvas.querySelectorAll(FLOOR_SELECTOR));
+
+  if (elements.length === 0) {
+    showToast("場地上還沒有任何物件", "error");
+    return;
+  }
+
+  // 計算場地內容的範圍，只印有東西的區域
+  let minX = Infinity, minY = Infinity, maxX = 0, maxY = 0;
+
+  elements.forEach(function(el) {
+    minX = Math.min(minX, el.offsetLeft);
+    minY = Math.min(minY, el.offsetTop);
+    maxX = Math.max(maxX, el.offsetLeft + el.offsetWidth);
+    maxY = Math.max(maxY, el.offsetTop + el.offsetHeight);
+  });
+
+  // 四周預留 50px，避免入口、通道貼近列印邊界
+minX = Math.max(0, minX - 50);
+minY = Math.max(0, minY - 50);
+maxX += 50;
+maxY += 50;
+
+  const boxWidth = maxX - minX;
+  const boxHeight = maxY - minY;
+
+  // A4 橫式可印範圍約 1040 × 600 px
+  const scale = Math.min(1040 / boxWidth, 600 / boxHeight, 1.2);
+
+  const inner = document.createElement("div");
+  inner.className = "print-chart-inner";
+  inner.style.width = CANVAS_WIDTH + "px";
+  inner.style.height = CANVAS_HEIGHT + "px";
+  inner.style.transform =
+    "scale(" + scale + ") translate(" + (-minX) + "px, " + (-minY) + "px)";
+
+  elements.forEach(function(el) {
+    const clone = el.cloneNode(true);
+    clone.classList.remove("selected", "can-assign", "category-match", "is-moving");
+    inner.appendChild(clone);
+  });
+
+  const wrap = document.createElement("div");
+  wrap.className = "print-chart-wrap";
+  wrap.style.width = Math.ceil(boxWidth * scale) + "px";
+  wrap.style.height = Math.ceil(boxHeight * scale) + "px";
+  wrap.appendChild(inner);
+
+  const rows = getSeatedGuestsByTable();
+
+  const tableCards = rows.map(function(row) {
+
+    const meat = row.guests.filter(function(g) { return g.diet === "meat"; }).length;
+    const veg = row.guests.filter(function(g) { return g.diet === "vegetarian"; }).length;
+
+    return `
+      <div class="print-table-card">
+        <div class="print-table-head">
+          <strong>${escapeHTML(getTableName(row.table))}</strong>
+          ${row.table.category ? `<em>${escapeHTML(row.table.category)}</em>` : ""}
+          <span>${row.guests.length} / ${row.table.capacity} 人</span>
+        </div>
+        <ol>
+          ${row.guests.map(function(g) {
+            return `<li>${escapeHTML(g.name)}${g.diet === "vegetarian" ? " <small>（素）</small>" : ""}</li>`;
+          }).join("") || "<li class='print-empty'>尚無賓客</li>"}
+        </ol>
+        <p class="print-diet">葷 ${meat}　素 ${veg}</p>
+      </div>`;
+
+  }).join("");
+
+  const totalMeat = guestData.filter(function(g) { return g.table_id && g.diet === "meat"; }).length;
+  const totalVeg = guestData.filter(function(g) { return g.table_id && g.diet === "vegetarian"; }).length;
+  const unseated = guestData.filter(function(g) { return !g.table_id; });
+
+  const summaryRows = rows.map(function(row) {
+
+    const meat = row.guests.filter(function(g) { return g.diet === "meat"; }).length;
+    const veg = row.guests.filter(function(g) { return g.diet === "vegetarian"; }).length;
+
+    return `<tr>
+      <td>${escapeHTML(getTableName(row.table))}</td>
+      <td>${escapeHTML(row.table.category || "")}</td>
+      <td>${row.guests.length}</td><td>${meat}</td><td>${veg}</td>
+    </tr>`;
+
+  }).join("");
+
+  const area = document.createElement("div");
+  area.id = "printArea";
+
+  area.innerHTML = `
+    <section class="print-page">
+      <h1>婚宴座位圖</h1>
+    </section>
+    <section class="print-page">
+      <h2>各桌名單</h2>
+      <div class="print-table-grid">${tableCards}</div>
+      ${unseated.length > 0
+        ? `<p class="print-unseated">尚未安排（${unseated.length} 人）：${unseated.map(function(g) { return escapeHTML(g.name); }).join("、")}</p>`
+        : ""}
+    </section>
+    <section class="print-page print-last">
+      <h2>餐廳用人數統計</h2>
+      <table class="print-summary">
+        <thead><tr><th>桌次</th><th>分類</th><th>人數</th><th>葷</th><th>素</th></tr></thead>
+        <tbody>${summaryRows}</tbody>
+        <tfoot><tr><td colspan="2">合計</td>
+          <td>${totalMeat + totalVeg}</td><td>${totalMeat}</td><td>${totalVeg}</td></tr></tfoot>
+      </table>
+    </section>
+  `;
+
+  area.querySelector("h1").insertAdjacentElement("afterend", wrap);
+  document.body.appendChild(area);
+
+  function cleanup() {
+    area.remove();
+    window.removeEventListener("afterprint", cleanup);
+  }
+
+  window.addEventListener("afterprint", cleanup);
+
+  // 等版面算好再開啟列印視窗
+  setTimeout(function() { window.print(); }, 150);
+
+}
+
+function exportGuestCsv() {
+
+  if (guestData.length === 0) {
+    showToast("目前沒有賓客資料", "error");
+    return;
+  }
+
+  const tableById = new Map(tableData.map(function(t) { return [t.id, t]; }));
+
+  function cell(value) {
+    return '"' + String(value == null ? "" : value).replace(/"/g, '""') + '"';
+  }
+
+  const contactByGroup = {};
+  guestData.forEach(function(g) {
+    if (g.rsvp_guest_number === 1 || !contactByGroup[g.group_id]) {
+      contactByGroup[g.group_id] = g.name;
+    }
+  });
+
+  const rows = guestData
+    .slice()
+    .sort(function(a, b) {
+
+      const ta = tableById.get(a.table_id);
+      const tb = tableById.get(b.table_id);
+
+      return (ta ? ta.table_number : 9999) - (tb ? tb.table_number : 9999);
+
+    })
+    .map(function(g) {
+
+      const table = tableById.get(g.table_id);
+
+      return [
+        table ? getTableName(table) : "尚未安排",
+        table ? (table.category || "") : "",
+        g.name,
+        g.diet === "meat" ? "葷食" : g.diet === "vegetarian" ? "素食" : "未設定",
+        g.category || "",
+        contactByGroup[g.group_id] || ""
+      ].map(cell).join(",");
+
+    });
+
+  const header = ["桌次", "桌次分類", "姓名", "餐點", "賓客類別", "同行聯絡人"]
+    .map(cell).join(",");
+
+  // 加上 BOM，Excel 開啟中文才不會亂碼
+  const blob = new Blob(
+    ["﻿" + [header].concat(rows).join("\r\n")],
+    { type: "text/csv;charset=utf-8" }
+  );
+
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "婚宴座位名單.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(link.href);
+
+}
+
+document.getElementById("printButton")
+  .addEventListener("click", printSeatingChart);
+
+document.getElementById("exportCsvButton")
+  .addEventListener("click", exportGuestCsv);
+
+
+/* =========================================
+   21. 同桌／分開設定（要同桌、不要同桌）
+========================================= */
+
+const rulesModal = document.getElementById("rulesModal");
+
+function closeRulesModal() {
+  rulesModal.hidden = true;
+}
+
+function ruleStatusText(rule, infos) {
+
+  const a = infos.get(rule.group_a);
+  const b = infos.get(rule.group_b);
+
+  if (!a || !b) return "賓客資料已不存在";
+
+  const members = a.members.concat(b.members);
+  const seated = members.filter(function(m) { return m.table_id; });
+  const tableIds = new Set(seated.map(function(m) { return m.table_id; }));
+
+  if (rule.rule_type === "together") {
+
+    if (tableIds.size > 1) return "⚠ 目前分在不同桌";
+    if (seated.length === members.length) return "✓ 已同桌";
+    return "待安排";
+
+  }
+
+  const aTables = new Set(a.members.filter(function(m) { return m.table_id; })
+    .map(function(m) { return m.table_id; }));
+
+  const sameTable = b.members.some(function(m) {
+    return m.table_id && aTables.has(m.table_id);
+  });
+
+  if (sameTable) return "⚠ 目前同桌";
+  if (seated.length === members.length) return "✓ 已分開";
+  return "待安排";
+
+}
+
+function openRulesModal() {
+
+  if (!canSaveRules) {
+    showToast("尚未啟用同桌設定，請先執行 SQL（add_seat_rules.sql）。", "error");
+    return;
+  }
+
+  const infos = getGroupInfos();
+
+  const groups = Array.from(infos.values()).sort(function(a, b) {
+    return a.name.localeCompare(b.name, "zh-Hant");
+  });
+
+  const options = groups.map(function(info) {
+    return '<option value="' + escapeHTML(info.id) + '">' +
+      escapeHTML(info.name) + "（" + info.size + " 人）</option>";
+  }).join("");
+
+  const rulesHTML = ruleData.length === 0
+    ? '<p class="table-detail-empty">還沒有任何設定</p>'
+    : ruleData.map(function(rule) {
+
+        const a = infos.get(rule.group_a);
+        const b = infos.get(rule.group_b);
+        const status = ruleStatusText(rule, infos);
+
+        return `
+          <div class="rule-row">
+            <span>
+              ${escapeHTML(a ? a.name : "（已刪除）")}
+              ⟷
+              ${escapeHTML(b ? b.name : "（已刪除）")}
+              <em class="rule-type ${rule.rule_type}">
+                ${rule.rule_type === "together" ? "要同桌" : "不要同桌"}
+              </em>
+              <small class="${status.startsWith("⚠") ? "rule-warn" : ""}">${escapeHTML(status)}</small>
+            </span>
+            <button type="button" class="rule-delete" data-rule-id="${escapeHTML(rule.id)}">刪除</button>
+          </div>`;
+
+      }).join("");
+
+  rulesModal.hidden = false;
+
+  rulesModal.innerHTML = `
+    <div class="table-detail-card auto-seat-card">
+      <div class="table-detail-head">
+        <strong>同桌／分開設定</strong>
+        <button type="button" id="closeRules">✕</button>
+      </div>
+
+      ${groups.length < 2
+        ? '<p class="table-detail-empty">賓客至少要有兩組，才能設定。</p>'
+        : `
+        <div class="rule-form">
+          <select id="ruleGroupA">${options}</select>
+          <select id="ruleType">
+            <option value="together">要同桌</option>
+            <option value="apart">不要同桌</option>
+          </select>
+          <select id="ruleGroupB">${options}</select>
+          <button type="button" id="addRuleButton">新增</button>
+        </div>`}
+
+      <div class="rule-list">${rulesHTML}</div>
+    </div>
+  `;
+
+  rulesModal.querySelector("#closeRules").addEventListener("click", closeRulesModal);
+
+  const addButton = rulesModal.querySelector("#addRuleButton");
+
+  if (addButton) {
+
+    // 預設讓第二個下拉選到不同的人，少按一次
+    rulesModal.querySelector("#ruleGroupB").selectedIndex = 1;
+
+    addButton.addEventListener("click", async function() {
+
+      const a = rulesModal.querySelector("#ruleGroupA").value;
+      const b = rulesModal.querySelector("#ruleGroupB").value;
+      const type = rulesModal.querySelector("#ruleType").value;
+
+      if (a === b) {
+        showToast("請選兩組不同的賓客", "error");
+        return;
+      }
+
+      const exists = ruleData.some(function(r) {
+        return (r.group_a === a && r.group_b === b) || (r.group_a === b && r.group_b === a);
+      });
+
+      if (exists) {
+        showToast("這兩組已經有設定了，請先刪除原本的。", "error");
+        return;
+      }
+
+      const { error } = await supabaseClient
+        .from("wedding_seat_rules")
+        .insert({
+          wedding_id: currentWeddingId,
+          group_a: a,
+          group_b: b,
+          rule_type: type
+        });
+
+      if (error) {
+        showToast("新增失敗：" + error.message, "error");
+        return;
+      }
+
+      await loadSeatingData();
+      openRulesModal();
+
+    });
+
+  }
+
+  rulesModal.querySelectorAll(".rule-delete").forEach(function(button) {
+
+    button.addEventListener("click", async function() {
+
+      const { error } = await supabaseClient
+        .from("wedding_seat_rules")
+        .delete()
+        .eq("id", button.dataset.ruleId)
+        .eq("wedding_id", currentWeddingId);
+
+      if (error) {
+        showToast("刪除失敗：" + error.message, "error");
+        return;
+      }
+
+      await loadSeatingData();
+      openRulesModal();
+
+    });
+
+  });
+
+}
+
+rulesModal.addEventListener("click", function(event) {
+  if (event.target === rulesModal) closeRulesModal();
+});
+
+
+
+/* =========================================
+   21. 先分桌、後排場地（依 RSVP 親友分類）
+   流程：① 一鍵分桌（自動開桌 + 預覽草稿）→ ② 整齊排列桌次、佈置場地 → ③ 輸出
+========================================= */
+
+const tidyTablesButton = document.getElementById("tidyTablesButton");
+
+const DEFAULT_TABLE_CAPACITY = 10;
+const TABLE_SIZE = 120;
+const TABLE_STEP = 140;
+const TABLE_COLS = 8;
+
+// 以格子排列圓桌的位置，會避開已存在的物件。breakByCategory 為 true 時，不同類別換行排
+function layoutSlots(categories, occupiedRects, breakByCategory) {
+
+  const slots = [];
+  let row = 0;
+  let col = 0;
+  let lastCategory;
+
+  function overlaps(x, y) {
+    return occupiedRects.some(function(r) {
+      return !(
+        x + TABLE_SIZE + 10 < r.l ||
+        x > r.r + 10 ||
+        y + TABLE_SIZE + 10 < r.t ||
+        y > r.b + 10
+      );
+    });
+  }
+
+  categories.forEach(function(category, index) {
+
+    if (breakByCategory && index > 0 && category !== lastCategory && col !== 0) {
+      row++;
+      col = 0;
+    }
+
+    lastCategory = category;
+
+    let x = 0;
+    let y = 0;
+
+    for (let guard = 0; guard < 400; guard++) {
+
+      x = 40 + col * TABLE_STEP;
+      y = 40 + row * TABLE_STEP;
+
+      col++;
+      if (col >= TABLE_COLS) { col = 0; row++; }
+
+      if (!overlaps(x, y)) break;
+
+    }
+
+    slots.push({
+      x: snap(clamp(x, 0, CANVAS_WIDTH - TABLE_SIZE)),
+      y: snap(y)   // 排不下就往下長，畫布高度會自動加長，不再壓回最後一排
+    });
+
+  });
+
+  return slots;
+
+}
+
+function floorRects(selector) {
+
+  return Array.from(floorCanvas.querySelectorAll(selector)).map(function(el) {
+    return {
+      l: el.offsetLeft,
+      t: el.offsetTop,
+      r: el.offsetLeft + el.offsetWidth,
+      b: el.offsetTop + el.offsetHeight
+    };
+  });
+
+}
+
+// 估算某類別還需要補開幾桌（整組同行不拆開，所以用「先排大組」的方式模擬）
+function countNewTables(sizes, freeSeatsList, capacity) {
+
+  const bins = freeSeatsList.slice();
+  let added = 0;
+
+  sizes.slice().sort(function(a, b) { return b - a; }).forEach(function(size) {
+
+    const index = bins.findIndex(function(free) { return free >= size; });
+
+    if (index === -1) {
+      bins.push(Math.max(0, capacity - size));
+      added++;
+    } else {
+      bins[index] -= size;
+    }
+
+  });
+
+  return added;
+
+}
+
+// 一次把多張桌子的位置寫進資料庫（一個請求）；失敗時改成少量並行逐桌儲存
+async function saveTablePositionsBatch(list) {
+
+  list.forEach(function(item) {
+    item.table.pos_x = item.x;
+    item.table.pos_y = item.y;
+  });
+
+  if (!canSaveTablePosition) return;
+
+  const rows = list.map(function(item) {
+    return {
+      id: item.table.id,
+      wedding_id: currentWeddingId,
+      table_number: item.table.table_number,
+      table_name: item.table.table_name,
+      category: item.table.category,
+      capacity: item.table.capacity,
+      pos_x: item.x,
+      pos_y: item.y
+    };
+  });
+
+  const { error } = await supabaseClient
+    .from("wedding_tables")
+    .upsert(rows, { onConflict: "id" });
+
+  if (!error) return;
+
+  console.warn("批次儲存失敗，改成逐桌儲存：", error);
+
+  const queue = list.slice();
+
+  async function worker() {
+
+    while (queue.length > 0) {
+
+      const item = queue.shift();
+
+      const { error: updateError } = await supabaseClient
+        .from("wedding_tables")
+        .update({ pos_x: item.x, pos_y: item.y })
+        .eq("id", item.table.id)
+        .eq("wedding_id", currentWeddingId);
+
+      if (updateError) throw updateError;
+
+    }
+
+  }
+
+  await Promise.all([worker(), worker(), worker(), worker()]);
+
+}
+
+// 把圓桌依桌次整齊排成格子（同類別排在同一列），舞台／入口／通道不動
+async function tidyTables() {
+
+  if (tableData.length === 0) {
+    showToast("還沒有圓桌", "error");
+    return;
+  }
+
+  const hasPlaced = tableData.some(function(t) { return t.pos_x !== null && t.pos_x !== undefined; });
+
+  if (hasPlaced && !window.confirm("會重新排列所有圓桌的位置（依桌次、同類別排在同一列）。舞台、入口、通道不會動。要繼續嗎？")) {
+    return;
+  }
+
+  tidyTablesButton.disabled = true;
+
+  try {
+
+    const tables = tableData.slice().sort(function(a, b) {
+      return a.table_number - b.table_number;
+    });
+
+    const slots = layoutSlots(
+      tables.map(function(t) { return t.category || null; }),
+      floorRects(".stage-item, .entrance-item, .aisle-item"),
+      true
+    );
+
+    await saveTablePositionsBatch(tables.map(function(table, index) {
+      return { table: table, x: slots[index].x, y: slots[index].y };
+    }));
+
+    renderFloor();
+    warnIfNotSaved();
+    showToast("已整齊排列桌次，可再拖曳微調");
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("排列失敗：" + error.message, "error");
+
+  } finally {
+
+    tidyTablesButton.disabled = false;
+
+  }
+
+}
+
+tidyTablesButton.addEventListener("click", tidyTables);
+
+
+/* =========================================
+   整組移動：一次平移全部桌子、或同一類別的桌子
+========================================= */
+
+const NO_CATEGORY_KEY = "__none__";
+
+// 依目前桌子的類別，更新「整組移動」的範圍選項（保留原本選的）
+function updateGroupMoveScopes() {
+
+  const select = document.getElementById("groupMoveScope");
+  if (!select) return;
+
+  const previous = select.value;
+  const counts = new Map();
+
+  tableData.forEach(function(t) {
+    const key = t.category || NO_CATEGORY_KEY;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  });
+
+  const keys = Array.from(counts.keys()).sort(function(a, b) {
+    if (a === NO_CATEGORY_KEY) return 1;
+    if (b === NO_CATEGORY_KEY) return -1;
+    return a.localeCompare(b, "zh-Hant");
+  });
+
+  select.innerHTML =
+    '<option value="tables">全部桌子（' + tableData.length + ' 桌）</option>' +
+    '<option value="all">全部物件（含舞台、入口、通道）</option>' +
+    keys.map(function(key) {
+      return '<option value="cat:' + escapeHTML(key) + '">只動「' +
+        escapeHTML(key === NO_CATEGORY_KEY ? "未分類" : key) + '」（' + counts.get(key) + ' 桌）</option>';
+    }).join("");
+
+  if (Array.from(select.options).some(function(o) { return o.value === previous; })) {
+    select.value = previous;
+  }
+
+}
+
+let groupMoveSaveChain = Promise.resolve();
+
+function moveFloorGroup(scope, dx, dy) {
+
+  const moving = [];
+  const staying = [];
+
+  floorCanvas.querySelectorAll(FLOOR_SELECTOR).forEach(function(el) {
+
+    const tableId = el.dataset.tableId;
+    let isMoving = false;
+
+    if (scope === "all") {
+
+      isMoving = true;
+
+    } else if (tableId) {
+
+      if (scope === "tables") {
+
+        isMoving = true;
+
+      } else {
+
+        const table = tableData.find(function(t) { return t.id === tableId; });
+        isMoving = ((table && table.category) || NO_CATEGORY_KEY) === scope.slice(4);
+
+      }
+
+    }
+
+    (isMoving ? moving : staying).push(el);
+
+  });
+
+  if (moving.length === 0) {
+    showToast("這個範圍沒有可移動的物件", "error");
+    return;
+  }
+
+  function rectOf(el) {
+    return {
+      l: el.offsetLeft, t: el.offsetTop,
+      r: el.offsetLeft + el.offsetWidth, b: el.offsetTop + el.offsetHeight
+    };
+  }
+
+  const rects = moving.map(rectOf);
+
+  // 整組不能超出畫布左、右、上邊界；下方可以多出一段（畫布會自動加長）
+  const minL = Math.min.apply(null, rects.map(function(r) { return r.l; }));
+  const maxR = Math.max.apply(null, rects.map(function(r) { return r.r; }));
+  const minT = Math.min.apply(null, rects.map(function(r) { return r.t; }));
+  const maxB = Math.max.apply(null, rects.map(function(r) { return r.b; }));
+
+  dx = Math.min(Math.max(dx, -minL), CANVAS_WIDTH - maxR);
+  dy = Math.min(Math.max(dy, -minT), CANVAS_HEIGHT + CANVAS_EXTRA - maxB);
+
+  if (dx === 0 && dy === 0) {
+    showToast("已經到邊界了");
+    return;
+  }
+
+  // 移動後如果「新」壓到沒有一起移動的物件就不動（原本就重疊的不算）
+  const GAP = 6;
+  const stayRects = staying.map(rectOf);
+
+  function hits(r, o) {
+    return !(r.r + GAP <= o.l || r.l >= o.r + GAP || r.b + GAP <= o.t || r.t >= o.b + GAP);
+  }
+
+  const blocked = rects.some(function(r) {
+
+    const moved = { l: r.l + dx, t: r.t + dy, r: r.r + dx, b: r.b + dy };
+
+    return stayRects.some(function(o) { return hits(moved, o) && !hits(r, o); });
+
+  });
+
+  if (blocked) {
+    showToast("再移動會壓到其他物件。想連舞台、入口一起動，請選「全部物件」", "error");
+    return;
+  }
+
+  // 套用到畫面，並記下舊位置（給復原用）與新位置（存資料庫用）
+  const moves = [];
+  const tableSaves = [];
+  const itemSaves = [];
+
+  moving.forEach(function(el, i) {
+
+    const oldX = rects[i].l;
+    const oldY = rects[i].t;
+    const newX = oldX + dx;
+    const newY = oldY + dy;
+
+    el.style.left = newX + "px";
+    el.style.top = newY + "px";
+
+    if (el.dataset.tableId) {
+
+      const table = tableData.find(function(t) { return t.id === el.dataset.tableId; });
+      if (!table) return;
+
+      moves.push({ kind: "table", id: table.id, x: oldX, y: oldY });
+      tableSaves.push({ table: table, x: newX, y: newY });
+
+    } else if (el.dataset.itemId) {
+
+      moves.push({ kind: "item", id: el.dataset.itemId, x: oldX, y: oldY });
+      itemSaves.push({ id: el.dataset.itemId, x: newX, y: newY });
+
+    }
+
+  });
+
+  fitCanvasHeight();
+  pushUndo({ type: "move-group", moves: moves });
+
+  // 連續按方向鍵時，儲存排隊一個接一個做，不會互相打架
+  groupMoveSaveChain = groupMoveSaveChain.then(async function() {
+
+    try {
+
+      if (tableSaves.length > 0) await saveTablePositionsBatch(tableSaves);
+
+      for (const item of itemSaves) {
+        await savePosition("item", item.id, item.x, item.y);
+      }
+
+      warnIfNotSaved();
+
+    } catch (error) {
+
+      console.error(error);
+      showToast("位置儲存失敗：" + error.message, "error");
+
+    }
+
+  });
+
+}
+
+document.querySelectorAll(".group-move-pad button").forEach(function(button) {
+
+  button.addEventListener("click", function() {
+
+    const step = parseInt(document.getElementById("groupMoveStep").value, 10) || 50;
+    const scope = document.getElementById("groupMoveScope").value;
+
+    moveFloorGroup(
+      scope,
+      parseInt(button.dataset.dx, 10) * step,
+      parseInt(button.dataset.dy, 10) * step
+    );
+
+  });
+
+});
+
+
+/* =========================================
+   22. 新增賓客（給不經電子喜帖的人：主桌、父母的朋友…）
+   透過 Supabase 函式 admin_add_manual_rsvp 建立一筆 RSVP 並同步進賓客名單
+   （SQL 在 add_manual_guest.sql，要先在 Supabase 執行一次）
+========================================= */
+
+const addGuestButton = document.getElementById("addGuestButton");
+const addGuestModal = document.getElementById("addGuestModal");
+
+function closeAddGuestModal() {
+  addGuestModal.hidden = true;
+  addGuestModal.innerHTML = "";
+}
+
+function openAddGuestModal() {
+
+  addGuestModal.hidden = false;
+
+  addGuestModal.innerHTML = `
+    <div class="table-detail-card auto-seat-card">
+      <div class="table-detail-head">
+        <strong>新增賓客（不經喜帖）</strong>
+        <button type="button" id="closeAddGuest">✕</button>
+      </div>
+
+      <form id="addGuestForm" class="guest-form">
+
+        <label>聯絡人姓名
+          <input type="text" id="newGuestName" required maxlength="40" placeholder="例如：王伯伯">
+        </label>
+
+        <label>哪一方
+          <select id="newGuestSide" required>
+            <option value="" disabled selected>請選擇</option>
+            <option value="男方親友">男方親友</option>
+            <option value="女方親友">女方親友</option>
+            <option value="雙方共同朋友">雙方共同朋友</option>
+          </select>
+        </label>
+
+        <div class="guest-form-row">
+          <label>出席人數
+            <input type="number" id="newGuestCount" min="1" max="20" value="1" required>
+          </label>
+          <label>其中素食
+            <input type="number" id="newGuestVeg" min="0" max="20" value="0">
+          </label>
+        </div>
+
+        <label class="guest-form-check">
+          <input type="checkbox" id="newGuestMainTable"> 安排在主桌
+        </label>
+
+        <label>備註（選填）
+          <input type="text" id="newGuestNote" maxlength="100" placeholder="例如：爸爸的大學同學">
+        </label>
+
+        <p class="guest-form-hint">同行的人會算同一組，一起安排；加完會直接出現在左側待安排名單。</p>
+
+        <div class="guest-form-actions">
+          <button type="button" id="cancelAddGuest">取消</button>
+          <button type="submit" id="submitAddGuest">新增</button>
+        </div>
+
+      </form>
+    </div>
+  `;
+
+  addGuestModal.querySelector("#closeAddGuest").addEventListener("click", closeAddGuestModal);
+  addGuestModal.querySelector("#cancelAddGuest").addEventListener("click", closeAddGuestModal);
+  addGuestModal.querySelector("#newGuestName").focus();
+
+  addGuestModal.querySelector("#addGuestForm").addEventListener("submit", submitAddGuest);
+
+}
+
+async function submitAddGuest(event) {
+
+  event.preventDefault();
+
+  const name = addGuestModal.querySelector("#newGuestName").value.trim();
+  const side = addGuestModal.querySelector("#newGuestSide").value;
+  const count = parseInt(addGuestModal.querySelector("#newGuestCount").value, 10);
+  const veg = parseInt(addGuestModal.querySelector("#newGuestVeg").value || "0", 10);
+  const mainTable = addGuestModal.querySelector("#newGuestMainTable").checked;
+  const note = addGuestModal.querySelector("#newGuestNote").value.trim();
+
+  if (!name || !side) {
+    showToast("請填姓名並選擇哪一方", "error");
+    return;
+  }
+
+  if (!(count >= 1) || !(veg >= 0) || veg > count) {
+    showToast("人數不正確：素食人數不能超過出席人數", "error");
+    return;
+  }
+
+  const submitButton = addGuestModal.querySelector("#submitAddGuest");
+  submitButton.disabled = true;
+  submitButton.textContent = "新增中...";
+
+  try {
+
+    const { data: rsvpId, error } = await supabaseClient.rpc("admin_add_manual_rsvp", {
+      p_wedding_id: currentWeddingId,
+      p_name: name,
+      p_count: count,
+      p_vegetarian_count: veg,
+      p_guest_side: side,
+      p_note: note || null
+    });
+
+    if (error) {
+
+      const missing = /function|schema cache|does not exist|404/i.test(error.message || "");
+
+      throw new Error(missing
+        ? "尚未啟用「新增賓客」，請先在 Supabase 執行 add_manual_guest.sql。"
+        : error.message);
+
+    }
+
+    await loadSeatingData();
+
+    const added = guestData.filter(function(g) { return g.rsvp_id === rsvpId; });
+
+    if (added.length === 0) {
+      closeAddGuestModal();
+      showToast("已建立 RSVP，但賓客名單沒有出現，請到後台按「同步 RSVP 賓客」。", "error");
+      return;
+    }
+
+    // 勾選主桌才設類別；其他賓客依「哪一方」出現在「依親友分桌」裡
+    if (mainTable && canSaveGuestCategory) {
+
+      const { error: categoryError } = await supabaseClient
+        .from("wedding_guests")
+        .update({ category: "主桌" })
+        .eq("rsvp_id", rsvpId)
+        .eq("wedding_id", currentWeddingId);
+
+      if (categoryError) throw categoryError;
+
+      await loadSeatingData();
+
+    }
+
+    closeAddGuestModal();
+    showToast("已新增「" + name + "」共 " + added.length + " 位" +
+      (mainTable ? "，已放入主桌" : "，可到「① 依親友分桌」放進桌群組"));
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("新增失敗：" + error.message, "error");
+    submitButton.disabled = false;
+    submitButton.textContent = "新增";
+
+  }
+
+}
+
+addGuestButton.addEventListener("click", openAddGuestModal);
+
+addGuestModal.addEventListener("click", function(event) {
+  if (event.target === addGuestModal) closeAddGuestModal();
+});
+
+
+/* =========================================
+   23. 依親友分桌：選男方／女方 → 放進桌群組 → 一鍵安排座位
+   桌群組 = 賓客的類別（例如「男方・大學同學」），同群組的人會排在同一批桌子
+========================================= */
+
+const seatWizardButton = document.getElementById("seatWizardButton");
+const seatWizardModal = document.getElementById("seatWizardModal");
+
+const SIDE_TABS = [
+  { key: "男方親友", prefix: "男方", label: "男方親友" },
+  { key: "女方親友", prefix: "女方", label: "女方親友" },
+  { key: "雙方共同朋友", prefix: "共同", label: "雙方共同朋友" },
+  { key: "", prefix: "其他", label: "未填分類" }
+];
+
+const CIRCLE_PRESETS = ["親戚", "長輩", "朋友", "同學", "同事"];
+
+let wizardSideKey = "男方親友";
+let wizardSelected = new Set();
+let wizardBusy = false;
+
+function isInCircle(category, prefix) {
+  return !!category && (category === "主桌" || category.indexOf(prefix + "・") === 0);
+}
+
+function circleLabel(category, prefix) {
+  return category === "主桌" ? "主桌" : category.slice(prefix.length + 1);
+}
+
+// 各方「還有人沒入座」的賓客組
+function wizardGroupsBySide() {
+
+  const bySide = {};
+  SIDE_TABS.forEach(function(tab) { bySide[tab.key] = []; });
+
+  getGroupInfos().forEach(function(info) {
+
+    const pending = info.members.filter(function(m) { return !m.table_id; });
+    if (pending.length === 0) return;
+
+    const side = (info.members.find(function(m) { return m.rsvp_side; }) || {}).rsvp_side || "";
+
+    bySide[bySide[side] ? side : ""].push({
+      id: info.id,
+      name: info.name,
+      size: pending.length,
+      category: (info.members.find(function(m) { return m.category; }) || {}).category || null
+    });
+
+  });
+
+  Object.keys(bySide).forEach(function(key) {
+    bySide[key].sort(function(a, b) { return a.name.localeCompare(b.name, "zh-Hant"); });
+  });
+
+  return bySide;
+
+}
+
+function closeSeatWizard() {
+  seatWizardModal.hidden = true;
+  seatWizardModal.innerHTML = "";
+}
+
+function openSeatWizard() {
+
+  if (guestData.length === 0) {
+    showToast("目前還沒有賓客", "error");
+    return;
+  }
+
+  seatWizardModal.hidden = false;
+  renderSeatWizard();
+
+}
+
+function renderSeatWizard() {
+
+  const bySide = wizardGroupsBySide();
+  const total = function(list) { return list.reduce(function(n, g) { return n + g.size; }, 0); };
+
+  const tabs = SIDE_TABS.filter(function(tab) {
+    return tab.key !== "" || bySide[""].length > 0;
+  });
+
+  if (!tabs.some(function(t) { return t.key === wizardSideKey; })) wizardSideKey = tabs[0].key;
+
+  const tab = SIDE_TABS.find(function(t) { return t.key === wizardSideKey; });
+  const groups = bySide[tab.key];
+
+  const validIds = new Set(groups.map(function(g) { return g.id; }));
+  wizardSelected.forEach(function(id) { if (!validIds.has(id)) wizardSelected.delete(id); });
+
+  // 這一方已有哪些桌群組
+  const circles = new Map();
+
+  groups.forEach(function(g) {
+    if (!isInCircle(g.category, tab.prefix)) return;
+    if (!circles.has(g.category)) circles.set(g.category, { ids: [], people: 0, sizes: [] });
+    const c = circles.get(g.category);
+    c.ids.push(g.id);
+    c.people += g.size;
+    c.sizes.push(g.size);
+  });
+
+  const ungrouped = groups.filter(function(g) { return !isInCircle(g.category, tab.prefix); });
+
+  const circleNames = Array.from(circles.keys())
+    .sort(function(a, b) { return categoryRank(a) - categoryRank(b) || a.localeCompare(b, "zh-Hant"); });
+
+  const datalist = CIRCLE_PRESETS.concat(
+    circleNames.map(function(c) { return circleLabel(c, tab.prefix); }), ["主桌"]
+  ).filter(function(v, i, arr) { return arr.indexOf(v) === i; });
+
+  seatWizardModal.innerHTML = `
+    <div class="table-detail-card wizard-card">
+
+      <div class="table-detail-head">
+        <strong>依親友分桌</strong>
+        <span class="wizard-head-actions">
+          <button type="button" class="wizard-link" id="wizardRules">進階：同桌／分開設定</button>
+          <button type="button" id="closeWizard">✕</button>
+        </span>
+      </div>
+
+      <div class="wizard-tabs">
+        ${tabs.map(function(t) {
+          return '<button type="button" class="wizard-tab' + (t.key === tab.key ? " is-active" : "") +
+            '" data-side="' + escapeHTML(t.key) + '">' + escapeHTML(t.label) +
+            '<small>' + total(bySide[t.key]) + ' 位待安排</small></button>';
+        }).join("")}
+      </div>
+
+      ${groups.length === 0
+        ? '<p class="table-detail-empty">這一方沒有待安排的賓客了 🎉 可以切換到其他分頁。</p>'
+        : `
+      <div class="wizard-body">
+
+        <section class="wizard-col">
+          <div class="wizard-col-head">
+            <strong>① 勾選賓客</strong>
+            <span>
+              <button type="button" class="wizard-link" id="wizardSelectUngrouped">全選未分群</button>
+              <button type="button" class="wizard-link" id="wizardClear">清除</button>
+            </span>
+          </div>
+
+          <div class="wizard-guest-list">
+            ${groups.map(function(g) {
+              const inCircle = isInCircle(g.category, tab.prefix);
+              return '<label class="wizard-guest">' +
+                '<input type="checkbox" class="wizard-check" value="' + escapeHTML(g.id) + '"' +
+                (wizardSelected.has(g.id) ? " checked" : "") + '> ' +
+                '<span>' + escapeHTML(g.name) + '（' + g.size + ' 人）</span>' +
+                '<em class="' + (inCircle ? "is-grouped" : "") + '">' +
+                (inCircle ? escapeHTML(circleLabel(g.category, tab.prefix)) : "未分群") + '</em></label>';
+            }).join("")}
+          </div>
+        </section>
+
+        <section class="wizard-col">
+          <div class="wizard-col-head">
+            <strong>② 放進桌群組</strong>
+          </div>
+
+          <div class="wizard-assign">
+            <input type="text" id="wizardCircleName" list="wizardCircleList" maxlength="12"
+                   placeholder="群組名稱，例如：大學同學">
+            <datalist id="wizardCircleList">
+              ${datalist.map(function(v) { return '<option value="' + escapeHTML(v) + '">'; }).join("")}
+            </datalist>
+            <button type="button" id="wizardAssign">放入群組</button>
+          </div>
+
+          <div class="wizard-chips">
+            ${datalist.map(function(v) {
+              return '<button type="button" class="wizard-chip" data-name="' + escapeHTML(v) + '">' + escapeHTML(v) + '</button>';
+            }).join("")}
+          </div>
+          <p class="wizard-selected" id="wizardSelectedText"></p>
+
+          <div class="wizard-circles">
+            ${circleNames.length === 0
+              ? '<p class="table-detail-empty">還沒有桌群組。勾選賓客、輸入名稱後按「放入群組」。</p>'
+              : circleNames.map(function(name) {
+                  const c = circles.get(name);
+                  const tablesNeeded = countNewTables(c.sizes, [], DEFAULT_TABLE_CAPACITY);
+                  return '<div class="wizard-circle-row"><span><strong>' +
+                    escapeHTML(circleLabel(name, tab.prefix)) + '</strong>' +
+                    '<small>' + c.ids.length + ' 組・' + c.people + ' 人・約 ' + tablesNeeded + ' 桌</small></span>' +
+                    '<button type="button" class="wizard-link wizard-dissolve" data-circle="' +
+                    escapeHTML(name) + '">解散</button></div>';
+                }).join("")}
+          </div>
+        </section>
+
+      </div>
+
+      <div class="wizard-foot">
+        <span>${ungrouped.length > 0
+          ? "還有 " + ungrouped.length + " 組（" + total(ungrouped) + " 人）未分群，會放進「" + tab.prefix + "・其他」"
+          : "這一方的賓客都已放進桌群組"}</span>
+        <button type="button" id="wizardRun">⚡ 一鍵安排${escapeHTML(tab.label)}座位</button>
+      </div>`}
+
+    </div>
+  `;
+
+  seatWizardModal.querySelector("#closeWizard").addEventListener("click", closeSeatWizard);
+  seatWizardModal.querySelector("#wizardRules").addEventListener("click", openRulesModal);
+
+  seatWizardModal.querySelectorAll(".wizard-tab").forEach(function(button) {
+    button.addEventListener("click", function() {
+      wizardSideKey = button.dataset.side;
+      wizardSelected.clear();
+      renderSeatWizard();
+    });
+  });
+
+  if (groups.length === 0) return;
+
+  const selectedText = seatWizardModal.querySelector("#wizardSelectedText");
+
+  function updateSelectedText() {
+    const people = groups
+      .filter(function(g) { return wizardSelected.has(g.id); })
+      .reduce(function(n, g) { return n + g.size; }, 0);
+    selectedText.textContent = "已勾選 " + wizardSelected.size + " 組・" + people + " 人";
+  }
+
+  updateSelectedText();
+
+  seatWizardModal.querySelectorAll(".wizard-check").forEach(function(box) {
+    box.addEventListener("change", function() {
+      if (box.checked) wizardSelected.add(box.value); else wizardSelected.delete(box.value);
+      updateSelectedText();
+    });
+  });
+
+  seatWizardModal.querySelector("#wizardSelectUngrouped").addEventListener("click", function() {
+    ungrouped.forEach(function(g) { wizardSelected.add(g.id); });
+    renderSeatWizard();
+  });
+
+  seatWizardModal.querySelector("#wizardClear").addEventListener("click", function() {
+    wizardSelected.clear();
+    renderSeatWizard();
+  });
+
+  seatWizardModal.querySelectorAll(".wizard-chip").forEach(function(chip) {
+    chip.addEventListener("click", function() {
+      const input = seatWizardModal.querySelector("#wizardCircleName");
+      input.value = chip.dataset.name;
+      input.focus();
+    });
+  });
+
+  seatWizardModal.querySelector("#wizardAssign").addEventListener("click", async function() {
+
+    const raw = seatWizardModal.querySelector("#wizardCircleName").value.replace(/[・]/g, "").trim();
+
+    if (wizardSelected.size === 0) {
+      showToast("請先勾選要放進群組的賓客", "error");
+      return;
+    }
+
+    if (!raw) {
+      showToast("請輸入群組名稱，例如：大學同學", "error");
+      return;
+    }
+
+    const category = raw === "主桌" ? "主桌" : tab.prefix + "・" + raw;
+
+    await wizardAssign(Array.from(wizardSelected), category);
+    wizardSelected.clear();
+    renderSeatWizard();
+
+  });
+
+  seatWizardModal.querySelectorAll(".wizard-dissolve").forEach(function(button) {
+    button.addEventListener("click", async function() {
+      await wizardAssign(circles.get(button.dataset.circle).ids, null);
+      renderSeatWizard();
+    });
+  });
+
+  seatWizardModal.querySelector("#wizardRun").addEventListener("click", function() {
+    wizardRun(tab, groups);
+  });
+
+}
+
+async function wizardAssign(groupIds, category) {
+
+  if (!canSaveGuestCategory) {
+    showToast("尚未啟用賓客類別功能，請先執行 SQL 設定。", "error");
+    return false;
+  }
+
+  const { error } = await supabaseClient
+    .from("wedding_guests")
+    .update({ category: category })
+    .in("group_id", groupIds)
+    .eq("wedding_id", currentWeddingId);
+
+  if (error) {
+    showToast("儲存失敗：" + error.message, "error");
+    return false;
+  }
+
+  await loadSeatingData();
+  return true;
+
+}
+
+// 一鍵安排：未分群的放進「○方・其他」→ 依群組補開桌子 → 開啟排桌草稿（只排這一方）
+async function wizardRun(tab, groups) {
+
+  if (wizardBusy) return;
+  wizardBusy = true;
+
+  const runButton = seatWizardModal.querySelector("#wizardRun");
+  if (runButton) runButton.disabled = true;
+
+  try {
+
+    if (!canSaveGuestCategory) throw new Error("尚未啟用賓客類別功能，請先執行 SQL 設定。");
+
+    const ungrouped = groups
+      .filter(function(g) { return !isInCircle(g.category, tab.prefix); })
+      .map(function(g) { return g.id; });
+
+    if (ungrouped.length > 0) {
+      const ok = await wizardAssign(ungrouped, tab.prefix + "・其他");
+      if (!ok) return;
+    }
+
+    const inScope = function(category) { return isInCircle(category, tab.prefix); };
+
+    // 這一方（含主桌）每個群組的待安排人數
+    const demand = new Map();
+
+    getGroupInfos().forEach(function(info) {
+
+      const pending = info.members.filter(function(m) { return !m.table_id; }).length;
+      const category = (info.members.find(function(m) { return m.category; }) || {}).category || null;
+
+      if (pending === 0 || !inScope(category)) return;
+
+      if (!demand.has(category)) demand.set(category, []);
+      demand.get(category).push(pending);
+
+    });
+
+    if (demand.size === 0) {
+      showToast("這一方沒有待安排的賓客");
+      return;
+    }
+
+    const order = Array.from(demand.keys()).sort(function(a, b) {
+      return categoryRank(a) - categoryRank(b) || a.localeCompare(b, "zh-Hant");
+    });
+
+    const newRows = [];
+
+    order.forEach(function(category) {
+
+      const freeList = tableData
+        .filter(function(t) { return t.category === category; })
+        .map(function(t) { return t.capacity - getGuestCountForTable(t.id); });
+
+      const need = countNewTables(demand.get(category), freeList, DEFAULT_TABLE_CAPACITY);
+
+      for (let i = 0; i < need; i++) newRows.push({ category: category });
+
+    });
+
+    if (newRows.length > 0) {
+
+      let nextNumber = tableData.length > 0
+        ? Math.max.apply(null, tableData.map(function(t) { return t.table_number; })) + 1
+        : 1;
+
+      const slots = layoutSlots(
+        newRows.map(function(r) { return r.category; }),
+        floorRects(FLOOR_SELECTOR),
+        true
+      );
+
+      const rows = newRows.map(function(r, index) {
+
+        const row = {
+          wedding_id: currentWeddingId,
+          table_number: nextNumber,
+          table_name: "第" + nextNumber + "桌",
+          category: r.category,
+          capacity: DEFAULT_TABLE_CAPACITY
+        };
+
+        if (canSaveTablePosition) {
+          row.pos_x = slots[index].x;
+          row.pos_y = slots[index].y;
+        }
+
+        nextNumber++;
+        return row;
+
+      });
+
+      const { error } = await supabaseClient.from("wedding_tables").insert(rows);
+      if (error) throw error;
+
+      await loadSeatingData();
+
+    }
+
+    // 只排這一方（含主桌），素食集中預設關閉，可在草稿視窗勾選
+    autoSeatScope = function(group) { return inScope(group.category); };
+
+    closeSeatWizard();
+
+    if (newRows.length > 0) showToast("已為" + tab.label + "補開 " + newRows.length + " 桌，請確認分桌草稿");
+
+    openAutoSeatPreview(false);
+
+  } catch (error) {
+
+    console.error(error);
+    showToast("一鍵安排失敗：" + error.message, "error");
+
+  } finally {
+
+    wizardBusy = false;
+    const button = seatWizardModal.querySelector("#wizardRun");
+    if (button) button.disabled = false;
+
+  }
+
+}
+
+seatWizardButton.addEventListener("click", openSeatWizard);
+
+seatWizardModal.addEventListener("click", function(event) {
+  if (event.target === seatWizardModal) closeSeatWizard();
+});
+
+document.addEventListener("keydown", function(event) {
+  if (event.key !== "Escape") return;
+  if (!seatWizardModal.hidden) closeSeatWizard();
+  if (!addGuestModal.hidden) closeAddGuestModal();
+});
+
+
+/* =========================================
+   開啟頁面時預設縮到 60%，一眼看到大部分場地
+========================================= */
+currentZoom = 0.6;
+updateZoom();

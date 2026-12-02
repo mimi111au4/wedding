@@ -21,9 +21,19 @@ document.addEventListener("DOMContentLoaded", function () {
       }
       setTimeout(function () { heroSection.classList.add("is-closing"); }, 1500);
 
-      setTimeout(function () {
+      // 答錯時：回到還沒拆的信封，讓賓客再看一次封面
+      function resetEnvelope() {
 
-        heroSection.style.display = "none";
+        heroSection.style.display = "";
+        heroSection.classList.remove("is-closing");
+        openButton.classList.remove("is-open");
+        openButton.disabled = false;
+
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
+
+      function revealContent() {
+
         invitationContent.style.display = "block";
 
         requestAnimationFrame(function () {
@@ -34,6 +44,18 @@ document.addEventListener("DOMContentLoaded", function () {
             behavior: "instant"
           });
         });
+      }
+
+      setTimeout(function () {
+
+        heroSection.style.display = "none";
+
+        // 先過問答關卡：答對才顯示喜帖，答錯回到信封（可按「直接進入」略過）
+        if (window.weddingQuiz) {
+          window.weddingQuiz(revealContent, resetEnvelope);
+        } else {
+          revealContent();
+        }
 
       }, 2200);
 
@@ -277,6 +299,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const attendButton = document.getElementById("attendButton");
   const declineButton = document.getElementById("declineButton");
 
+  const directDeclineButton = document.getElementById("directDeclineButton");
   const rsvpButtonArea = document.getElementById("rsvpButtonArea");
   const rsvpMessage = document.getElementById("rsvpMessage");
 
@@ -350,6 +373,20 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
   }
+  // 直接回覆不克參加
+if (directDeclineButton) {
+
+  directDeclineButton.addEventListener("click", function () {
+
+    if (rsvpMessage) {
+      rsvpMessage.textContent = "";
+    }
+
+    openModal(declineFormWrapper);
+
+  });
+
+}
 
   // 不克參加：提示文字
   let dodgeCount = 0;
@@ -411,6 +448,9 @@ document.addEventListener("DOMContentLoaded", function () {
       if (dodgeCount >= 5) { openModal(declineModal); return; }
 
       dodgeCount++;
+      if (dodgeCount >= 2 && directDeclineButton) {
+  directDeclineButton.style.display = "block";
+}
 
       if (dodgeCount < 5) {
 
@@ -446,6 +486,9 @@ document.addEventListener("DOMContentLoaded", function () {
       closeModal(declineModal);
 
       dodgeCount = 0;
+      if (directDeclineButton) {
+  directDeclineButton.style.display = "none";
+}
 
       if (declineButton) {
         declineButton.textContent = "不克參加";
@@ -474,9 +517,27 @@ document.addEventListener("DOMContentLoaded", function () {
 
   }
 
-  // ===== 回覆資料送出（Google 試算表）=====
-  // 網址在 index.html 最下方的 window.RSVP_ENDPOINT 設定
-  const RSVP_ENDPOINT = window.RSVP_ENDPOINT || "";
+
+
+// ===== RSVP：Supabase 資料庫連線 =====
+
+let supabaseClient = null;
+
+if (
+  window.supabase &&
+  window.SUPABASE_URL &&
+  window.SUPABASE_ANON_KEY
+) {
+  supabaseClient = window.supabase.createClient(
+    window.SUPABASE_URL,
+    window.SUPABASE_ANON_KEY
+  );
+
+  console.log("Supabase 連線設定完成");
+} else {
+  console.error("Supabase 套件或連線資訊尚未載入");
+}
+
 
   function clean(value) {
     return String(value || "").replace(/\s+/g, " ").trim().slice(0, 500);
@@ -493,89 +554,198 @@ document.addEventListener("DOMContentLoaded", function () {
     el.textContent = text;
   }
 
+
+
+  // ===== RSVP：傳送資料到 Supabase =====
+
   async function sendRsvp(form, status, successText) {
+
+    if (!supabaseClient) {
+      setFormStatus(form, "系統連線異常，請稍後再試。");
+      return;
+    }
+
     const submitBtn = form.querySelector('button[type="submit"]');
     const data = new FormData(form);
 
+    let guestCount = clean(data.get("count"));
+
+    if (status === "出席" && guestCount === "custom") {
+      guestCount = clean(document.getElementById("customCount").value);
+    }
+
+    let meatCount = null;
+    let vegetarianCount = null;
+
+    if (status === "出席") {
+
+      const meatDisplay = document.getElementById("meatCount");
+      const vegetarianDisplay = document.getElementById("vegetarianCount");
+
+      if (!meatDisplay || !vegetarianDisplay) {
+        setFormStatus(form, "餐點資料讀取失敗，請重新整理頁面。");
+        return;
+      }
+
+      meatCount = Number(meatDisplay.textContent);
+      vegetarianCount = Number(vegetarianDisplay.textContent);
+    }
+
     const payload = {
-      status: status,                       // 出席 / 不克出席
+      status: status,
       name: clean(data.get("name")),
-      count: clean(data.get("count")),
-      diet: clean(data.get("diet")),
+      count: guestCount,
+      meat_count: meatCount,
+      vegetarian_count: vegetarianCount,
       note: clean(data.get("note")),
-      website: clean(data.get("website"))   // 防機器人欄位，真人不會填
+      website: clean(data.get("website"))
     };
 
+    // 檢查姓名
     if (!payload.name) {
       setFormStatus(form, "請填寫姓名");
       return;
     }
 
-    // 尚未設定網址：練習模式，明確告知資料沒有被儲存
-    if (!RSVP_ENDPOINT) {
-      console.warn("[RSVP] 尚未設定 window.RSVP_ENDPOINT，資料不會被儲存：", payload);
-      finishRsvp(form, "（練習模式）已收到，但資料尚未儲存，請先設定回覆網址。");
+    // 檢查出席人數及餐點分配
+    if (status === "出席") {
+
+      const number = Number(payload.count);
+
+      if (!Number.isInteger(number) || number < 1) {
+        setFormStatus(form, "請選擇或輸入正確的出席人數");
+        return;
+      }
+
+      if (
+        !Number.isInteger(payload.meat_count) ||
+        !Number.isInteger(payload.vegetarian_count) ||
+        payload.meat_count < 0 ||
+        payload.vegetarian_count < 0 ||
+        payload.meat_count + payload.vegetarian_count !== number
+      ) {
+        setFormStatus(form, "請確認葷食與素食人數是否正確");
+        return;
+      }
+    }
+
+    // 防機器人
+    if (payload.website) {
+      finishRsvp(form, successText);
       return;
     }
 
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.dataset.label = submitBtn.textContent; submitBtn.textContent = "送出中…"; }
-    setFormStatus(form, "");
+    // 送出按鈕狀態
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.dataset.label = submitBtn.textContent;
+      submitBtn.textContent = "送出中…";
+    }
 
-    const controller = new AbortController();
-    const timer = setTimeout(function () { controller.abort(); }, 15000);
+    setFormStatus(form, "");
 
     try {
-      // text/plain + no-cors：不會觸發 CORS 預檢，Apps Script 可直接接收
-      await fetch(RSVP_ENDPOINT, {
-        method: "POST",
-        mode: "no-cors",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
+
+      const { error } = await supabaseClient
+        .from("rsvp_responses")
+        .insert({
+          name: payload.name,
+          status: payload.status,
+          count: status === "出席" ? Number(payload.count) : null,
+          meat_count: payload.meat_count,
+          vegetarian_count: payload.vegetarian_count,
+          note: payload.note
+        });
+
+      if (error) {
+        throw error;
+      }
+
       finishRsvp(form, successText);
+
     } catch (err) {
-      setFormStatus(form, "送出失敗，請檢查網路後再試一次。");
+
+      console.error("[RSVP] Supabase 錯誤：", err);
+
+      alert(
+        "錯誤訊息：" + (err.message || JSON.stringify(err))
+      );
+
+      setFormStatus(
+        form,
+        "送出失敗，請檢查網路或稍後再試。"
+      );
+
     } finally {
-      clearTimeout(timer);
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = submitBtn.dataset.label || "送出回覆"; }
+
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent =
+          submitBtn.dataset.label || "送出回覆";
+      }
+
     }
   }
+
+
+  // ===== RSVP：送出成功後的處理 =====
 
   function finishRsvp(form, message) {
+
     form.reset();
     setFormStatus(form, "");
+
     closeModal(attendFormWrapper);
     closeModal(declineFormWrapper);
-    if (rsvpMessage) rsvpMessage.textContent = message;
-  }
 
-  // 出席表單送出
-  if (attendForm) {
-    attendForm.addEventListener("submit", function (event) {
-      event.preventDefault();
-      sendRsvp(attendForm, "出席", "已收到你的回覆，我們等你來！♡");
-    });
-  }
-
-  // 婉拒表單送出
-  if (declineForm) {
-    declineForm.addEventListener("submit", function (event) {
-      event.preventDefault();
-      sendRsvp(declineForm, "不克出席", "謝謝你的回覆，我們會想念你 ♡");
-    });
-  }
-
-  // ESC 關閉
-  document.addEventListener("keydown", function (event) {
-
-    if (event.key === "Escape") {
-      closeModal(attendFormWrapper);
-      closeModal(declineModal);
-      closeModal(declineFormWrapper);
+    if (rsvpMessage) {
+      rsvpMessage.textContent = message;
+      rsvpMessage.style.display = "block";
+      rsvpMessage.style.visibility = "visible";
     }
+  }
 
-  });
+
+  /*
+  // ===== 舊版 RSVP：出席表單送出 =====
+
+  if (attendForm) {
+
+    attendForm.addEventListener("submit", function (event) {
+
+      event.preventDefault();
+
+      console.log("已觸發出席表單送出");
+
+      sendRsvp(
+        attendForm,
+        "出席",
+        "已收到你的回覆，我們等你來！♡"
+      );
+
+    });
+
+  }
+*/
+
+
+  // ===== RSVP：婉拒表單送出 =====
+
+  /*if (declineForm) {
+
+    declineForm.addEventListener("submit", function (event) {
+
+      event.preventDefault();
+
+      sendRsvp(
+        declineForm,
+        "不克出席",
+        "謝謝你的回覆，我們會想念你 ♡"
+      );
+
+    });
+
+  }*/
 
 
   /* =================================
@@ -738,105 +908,6 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 });
 /* =================================
-   09. 分享與複製婚禮喜帖
-================================= */
-
-document.addEventListener("DOMContentLoaded", function () {
-
-  const shareButton = document.getElementById("shareInvitation");
-  const copyButton = document.getElementById("copyInvitation");
-  const shareMessage = document.getElementById("shareMessage");
-
-  // 取得目前喜帖網址
-  // 固定乾淨網址，並加上 openExternalBrowser=1：在 LINE 點開時會自動改用手機預設瀏覽器
-  const invitationUrl = window.location.origin + window.location.pathname + "?openExternalBrowser=1";
-
-  // 分享喜帖
-  if (shareButton) {
-
-    shareButton.addEventListener("click", async function () {
-
-      const shareData = {
-        title: document.title,
-        text: "誠摯邀請您參加我們的婚禮，一起分享這份幸福！",
-        url: invitationUrl
-      };
-
-      if (navigator.share) {
-
-        try {
-
-          await navigator.share(shareData);
-
-          if (shareMessage) {
-            shareMessage.textContent = "感謝您分享我們的喜帖 ♡";
-          }
-
-        } catch (error) {
-
-          // 使用者取消分享時，不顯示錯誤
-          if (error.name !== "AbortError" && shareMessage) {
-            shareMessage.textContent = "分享功能暫時無法使用，請改用複製網址。";
-          }
-
-        }
-
-      } else {
-
-        // 電腦瀏覽器不支援系統分享時
-        copyInvitationUrl();
-
-      }
-
-    });
-
-  }
-
-  // 複製網址
-  async function copyInvitationUrl() {
-
-    try {
-
-      await navigator.clipboard.writeText(invitationUrl);
-
-      if (shareMessage) {
-        shareMessage.textContent = "喜帖網址已複製，快分享給親友吧！♡";
-      }
-
-    } catch (error) {
-
-      // 備用複製方式
-      const textarea = document.createElement("textarea");
-
-      textarea.value = invitationUrl;
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-
-      document.body.appendChild(textarea);
-
-      textarea.select();
-
-      const success = document.execCommand("copy");
-
-      textarea.remove();
-
-      if (shareMessage) {
-        shareMessage.textContent = success
-          ? "喜帖網址已複製，快分享給親友吧！♡"
-          : "複製失敗，請手動複製網址。";
-      }
-
-    }
-
-  }
-
-  if (copyButton) {
-    copyButton.addEventListener("click", copyInvitationUrl);
-  }
-
-});
-
-/* =================================
    10. 信封：翻蓋打開、照片升起
 ================================= */
 document.addEventListener("DOMContentLoaded", function () {
@@ -893,7 +964,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     // 滑動揭示：捲動到才依序淡入
-    const sel = ".couple-photo-heading,.envelope-scene,.invite-parents,.details-heading,.detail-card,.schedule-actions,.countdown-heading,.countdown,.album-heading,.rsvp-heading,.rsvp-choice,.share-section h2,.share-description,.share-actions";
+    const sel = ".couple-photo-heading,.envelope-scene,.invite-parents,.details-heading,.detail-card,.schedule-actions,.countdown-heading,.countdown,.album-heading,.rsvp-heading,.rsvp-choice";
     const items = Array.prototype.slice.call(document.querySelectorAll(sel));
 
     // 邀請文：一行一行浮現
@@ -1136,16 +1207,6 @@ document.addEventListener("DOMContentLoaded", function () {
       });
     }
 
-    // ---- 分享／複製：成功時從按鈕飄出愛心 ----
-    ["shareInvitation", "copyInvitation"].forEach(function (id) {
-      const b = document.getElementById(id);
-      if (!b) return;
-      b.addEventListener("click", function () {
-        const r = b.getBoundingClientRect();
-        if (window.v2Hearts) window.v2Hearts(r.left + r.width / 2, r.top + 6, 6);
-      });
-    });
-
     // ---- 頁面頂端閱讀進度金線（只在喜帖內頁出現）----
     const content = document.getElementById("invitationContent");
     if (content) {
@@ -1168,4 +1229,353 @@ document.addEventListener("DOMContentLoaded", function () {
       window.addEventListener("resize", update);
     }
   });
+})();
+
+ 
+
+/* =========================================
+   RSVP：出席人數與餐點分配
+========================================= */
+
+/*document.addEventListener("DOMContentLoaded", function () {
+
+  const attendCount = document.getElementById("attendCount");
+  const customCount = document.getElementById("customCount");
+
+  const meatMinus = document.getElementById("meatMinus");
+  const meatPlus = document.getElementById("meatPlus");
+  const vegetarianMinus = document.getElementById("vegetarianMinus");
+  const vegetarianPlus = document.getElementById("vegetarianPlus");
+
+  const meatCountDisplay = document.getElementById("meatCount");
+  const vegetarianCountDisplay = document.getElementById("vegetarianCount");
+  const dietTotal = document.getElementById("dietTotal");
+  const requiredDietTotal = document.getElementById("requiredDietTotal");
+  const dietMessage = document.getElementById("dietMessage");
+
+  // 確認必要元素存在
+  if (
+    !attendCount || !customCount ||
+    !meatMinus || !meatPlus ||
+    !vegetarianMinus || !vegetarianPlus ||
+    !meatCountDisplay || !vegetarianCountDisplay ||
+    !dietTotal || !requiredDietTotal || !dietMessage
+  ) {
+    console.error("RSVP 餐點分配所需的 HTML 元素不完整");
+    return;
+  }
+
+  let meatValue = 0;
+  let vegetarianValue = 0;
+
+
+  // 取得實際出席人數
+  function getRequiredCount() {
+
+    if (attendCount.value === "custom") {
+
+      const number = Number(customCount.value);
+
+      if (!Number.isInteger(number) || number < 4) {
+        return 0;
+      }
+
+      return number;
+    }
+
+    return Number(attendCount.value) || 0;
+  }
+
+
+  // 更新餐點畫面
+  function updateDietCounters() {
+
+    const required = getRequiredCount();
+    const total = meatValue + vegetarianValue;
+
+    meatCountDisplay.textContent = meatValue;
+    vegetarianCountDisplay.textContent = vegetarianValue;
+
+    dietTotal.textContent = total;
+    requiredDietTotal.textContent = required;
+
+    if (required === 0) {
+
+      dietMessage.textContent = "請先選擇正確的出席人數。";
+      dietMessage.style.color = "#a87955";
+
+    } else {
+
+      dietMessage.textContent = "餐點人數分配完成！";
+      dietMessage.style.color = "#66836b";
+
+    }
+
+    // 依照可轉換的人數控制按鈕
+    meatPlus.disabled = vegetarianValue <= 0;
+    meatMinus.disabled = meatValue <= 0;
+
+    vegetarianPlus.disabled = meatValue <= 0;
+    vegetarianMinus.disabled = vegetarianValue <= 0;
+  }
+
+
+  // 出席人數改變時，保留合理的素食人數
+  function resetDietAllocation() {
+
+    const required = getRequiredCount();
+
+    vegetarianValue = Math.min(vegetarianValue, required);
+    meatValue = required - vegetarianValue;
+
+    updateDietCounters();
+  }
+
+
+  // 葷食增加：一位素食轉成葷食
+  meatPlus.addEventListener("click", function () {
+
+    if (vegetarianValue > 0) {
+      meatValue++;
+      vegetarianValue--;
+      updateDietCounters();
+    }
+
+  });
+
+
+  // 葷食減少：一位葷食轉成素食
+  meatMinus.addEventListener("click", function () {
+
+    if (meatValue > 0) {
+      meatValue--;
+      vegetarianValue++;
+      updateDietCounters();
+    }
+
+  });
+
+
+  // 素食增加：一位葷食轉成素食
+  vegetarianPlus.addEventListener("click", function () {
+
+    if (meatValue > 0) {
+      meatValue--;
+      vegetarianValue++;
+      updateDietCounters();
+    }
+
+  });
+
+
+  // 素食減少：一位素食轉成葷食
+  vegetarianMinus.addEventListener("click", function () {
+
+    if (vegetarianValue > 0) {
+      vegetarianValue--;
+      meatValue++;
+      updateDietCounters();
+    }
+
+  });
+
+
+  // 選擇出席人數
+  attendCount.addEventListener("change", function () {
+
+    if (attendCount.value === "custom") {
+
+      customCount.style.display = "block";
+      customCount.required = true;
+
+    } else {
+
+      customCount.style.display = "none";
+      customCount.required = false;
+      customCount.value = "";
+
+    }
+
+    resetDietAllocation();
+
+  });
+
+
+  // 自行輸入人數時同步更新
+  customCount.addEventListener("input", function () {
+    resetDietAllocation();
+  });
+
+
+  // 初始顯示
+  resetDietAllocation();
+
+});*/
+
+
+/* =================================
+   11. 飄落花瓣（背景裝飾）
+================================= */
+document.addEventListener("DOMContentLoaded", function () {
+
+  const box = document.getElementById("petals");
+  if (!box) return;
+
+  const count = window.innerWidth < 600 ? 9 : 16;
+
+  for (let i = 0; i < count; i++) {
+
+    const petal = document.createElement("i");
+    petal.className = "bgp";
+
+    petal.style.left = (Math.random() * 100).toFixed(1) + "%";
+    petal.style.setProperty("--s", (8 + Math.random() * 9).toFixed(1) + "px");
+    petal.style.setProperty("--d", (14 + Math.random() * 12).toFixed(1) + "s");
+    petal.style.setProperty("--delay", (-Math.random() * 24).toFixed(1) + "s");
+    petal.style.setProperty("--x", (Math.random() * 120 - 60).toFixed(0) + "px");
+
+    box.appendChild(petal);
+  }
+});
+
+
+/* =================================
+   12. 開帖小問答（確認賓客有看過信封）
+   兩題都答對才進入喜帖；答錯會回到信封，可再看一次。
+   題目只能出在「信封封面看得到」的內容（姓名、日期）。
+   想改題目，改下面的 QUIZ 即可：
+   q＝題目、right＝正確答案、wrong＝錯誤答案
+================================= */
+(function () {
+
+  const QUIZ = [
+    {
+      q: "婚禮是幾月幾號呢？",
+      right: "11 月 30 日",
+      wrong: "12 月 30 日"
+    },
+    {
+      q: "新郎與新娘分別姓什麼？",
+      right: "新郎姓王・新娘姓徐",
+      wrong: "新郎姓李・新娘姓陳"
+    }
+  ];
+
+  const MSG_RIGHT = "答對了 ♡";
+  const MSG_WRONG = "好像不太對喔，再回信封上看看吧 ♡";
+
+  const STORE_KEY = "weddingQuizDone";
+
+  function alreadyDone() {
+    try {
+      if (/[?&]quiz=1/.test(location.search)) return false;   // 網址加 ?quiz=1 可重玩
+      return localStorage.getItem(STORE_KEY) === "1";
+    } catch (e) { return false; }
+  }
+
+  function markDone() {
+    try { localStorage.setItem(STORE_KEY, "1"); } catch (e) { /* 忽略 */ }
+  }
+
+  window.weddingQuiz = function (done, retry) {
+
+    if (alreadyDone() || !QUIZ.length) { done(); return; }
+
+    const box = document.createElement("div");
+    box.className = "quiz";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    document.body.appendChild(box);
+
+    let index = 0;
+
+    function close(next) {
+      box.classList.add("leaving");
+      setTimeout(function () { box.remove(); next(); }, 450);
+    }
+
+    function pass() {
+      markDone();
+      close(done);
+    }
+
+    function skipLink() {
+      const a = document.createElement("button");
+      a.type = "button";
+      a.className = "quiz-skip";
+      a.textContent = "直接進入喜帖 →";
+      a.addEventListener("click", pass);
+      return a;
+    }
+
+    function showQuestion() {
+
+      const item = QUIZ[index];
+      const options = [
+        { text: item.right, ok: true },
+        { text: item.wrong, ok: false }
+      ];
+      if (Math.random() < 0.5) options.reverse();
+
+      box.replaceChildren();
+
+      const card = document.createElement("div");
+      card.className = "quiz-card";
+      card.innerHTML =
+        '<p class="quiz-eyebrow">SMALL QUIZ · ' + (index + 1) + ' / ' + QUIZ.length + '</p>' +
+        '<h2 class="quiz-q"></h2>' +
+        '<div class="quiz-options"></div>' +
+        '<p class="quiz-feedback" aria-live="polite"></p>';
+      card.querySelector(".quiz-q").textContent = item.q;
+
+      const list = card.querySelector(".quiz-options");
+      const feedback = card.querySelector(".quiz-feedback");
+      let answered = false;
+
+      options.forEach(function (opt) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "quiz-option";
+        b.textContent = opt.text;
+
+        b.addEventListener("click", function () {
+
+          if (answered) return;
+          answered = true;
+
+          list.querySelectorAll(".quiz-option").forEach(function (el) {
+            el.disabled = true;
+          });
+          b.classList.add(opt.ok ? "is-right" : "is-wrong", "is-picked");
+          feedback.textContent = opt.ok ? MSG_RIGHT : MSG_WRONG;
+
+          if (opt.ok) {
+
+            if (window.v2Petals) {
+              const r = b.getBoundingClientRect();
+              window.v2Petals(r.left + r.width / 2, r.top + r.height / 2, 10);
+            }
+
+            setTimeout(function () {
+              index++;
+              if (index < QUIZ.length) showQuestion(); else pass();
+            }, 1100);
+
+          } else {
+
+            // 答錯：回到原本的信封
+            setTimeout(function () { close(retry || done); }, 1800);
+          }
+        });
+
+        list.appendChild(b);
+      });
+
+      box.appendChild(card);
+      box.appendChild(skipLink());
+    }
+
+    showQuestion();
+  };
+
 })();
