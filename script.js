@@ -1456,8 +1456,8 @@ document.addEventListener("DOMContentLoaded", function () {
     },
     {
       q: "新郎與新娘分別姓什麼？",
-      right: "新郎姓王・新娘姓徐",
-      wrong: "新郎姓李・新娘姓陳"
+      right: "新郎姓王\n新娘姓徐",
+      wrong: "新郎姓李\n新娘姓陳"
     }
   ];
 

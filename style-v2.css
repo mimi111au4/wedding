@@ -349,3 +349,6 @@ body::after{content:"";position:fixed;inset:0;z-index:2;pointer-events:none;opac
 /* 問答：答錯的選項標示（不顯示正確答案，避免直接抄答案） */
 .quiz-option.is-wrong.is-picked{opacity:1;background:#e9dfd2;color:#80634c;border-color:#c8b49a;text-decoration:none}
 .quiz-option .quiz-note{display:block}
+
+/* 選項文字可用 \n 換行（例如新郎姓王／新娘姓徐） */
+.quiz-option{white-space:pre-line;line-height:1.7}
