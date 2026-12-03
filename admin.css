@@ -1323,3 +1323,38 @@ tbody tr:hover {
   border-color: #CDBBA9;
   box-shadow: 0 0 0 3px rgba(128, 102, 83, 0.07);
 }
+/* =========================================
+   手機版登入畫面置中修正
+========================================= */
+
+@media (max-width: 600px) {
+
+  .login-section {
+    width: 100%;
+    min-height: 100vh;
+    box-sizing: border-box;
+    padding: 20px;
+    display: grid;
+    place-items: center;
+  }
+
+  .login-card {
+    width: 100%;
+    max-width: 420px;
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: 36px 24px;
+  }
+
+  #loginForm {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  #loginForm input,
+  #loginForm button {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+}
