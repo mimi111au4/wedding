@@ -1833,53 +1833,150 @@ button {
 
 
 /* =========================================
-   整組移動
+   場地優先流程：一次新增多桌、依親友分桌精靈
 ========================================= */
-.group-move {
+.add-table-group {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+}
+
+.add-table-group input {
+  width: 56px;
+  min-height: 38px;
+  padding: 0 6px;
+  border: 1px solid #e6ddd2;
+  border-right: none;
+  border-radius: 7px 0 0 7px;
+  background: #fff;
+  color: #756556;
+  font-size: 14px;
+  text-align: center;
+}
+
+.action-group .add-table-group button {
+  border-radius: 0 7px 7px 0;
+}
+
+.wizard-capacity {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 6px 12px;
   margin-bottom: 12px;
   padding: 8px 12px;
-  border: 1px solid #eadfce;
+  border-radius: 10px;
+  background: #f1f6ee;
+  color: #5d7d58;
+  font-size: 13px;
+}
+
+.wizard-capacity strong { font-weight: 600; }
+
+.wizard-capacity.is-warn { background: #fbefe6; color: #a2552b; }
+
+.wizard-capacity-warn { font-weight: 600; }
+
+.wizard-search,
+.wizard-input,
+.wizard-select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid #d9c7b2;
   border-radius: 8px;
-  background: #fffaf3;
-  font-size: 13px;
-  color: #756556;
-}
-
-.group-move select {
-  min-height: 34px;
-  padding: 0 8px;
-  border: 1px solid #e6ddd2;
-  border-radius: 6px;
   background: #fff;
-  color: #756556;
+  color: #6d5a47;
   font-size: 13px;
 }
 
-.group-move-pad {
-  display: inline-flex;
-  gap: 6px;
+.wizard-search { margin-bottom: 8px; }
+
+.wizard-step { margin-top: 12px; }
+
+.wizard-chip.is-active {
+  border-color: #a98a6e;
+  background: #a98a6e;
+  color: #fff;
 }
 
-.group-move-pad button {
-  width: 38px;
-  height: 34px;
-  border: 1px solid #e6ddd2;
-  border-radius: 6px;
-  background: #fff;
-  color: #756556;
-  font-size: 16px;
+.wizard-chips { margin-top: 0; }
+
+.wizard-primary {
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border: 1px solid #8f7157;
+  border-radius: 10px;
+  background: #8f7157;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
 }
 
-.group-move-pad button:hover {
-  background: #f5eee8;
-  border-color: #cbb49e;
+.wizard-primary:disabled { opacity: 0.6; cursor: wait; }
+
+.wizard-foot .wizard-secondary {
+  padding: 9px 16px;
+  border: 1px solid #c9b49e;
+  border-radius: 10px;
+  background: #fff;
+  color: #806952;
+  font-size: 13px;
+  font-weight: 500;
 }
 
-.group-move small {
-  color: #9b8d80;
+.auto-seat-add {
+  margin-top: 10px;
+  padding: 8px 14px;
+  border: 1px solid #8f7157;
+  border-radius: 8px;
+  background: #fff;
+  color: #8f7157;
+  font-size: 13px;
+  cursor: pointer;
 }
+
+.auto-seat-add:hover:not(:disabled) { background: #f6ecde; }
+
+
+/* 工具列：文字不超出、不要邊框 */
+.floor-toolbar { flex-wrap: wrap; row-gap: 8px; }
+
+.floor-toolbar .toolbar-left,
+.zoom-controls { min-width: 0; flex-wrap: wrap; }
+
+.zoom-controls { gap: 6px; }
+
+.zoom-controls button,
+.floor-toolbar button,
+.zoom-controls span { white-space: nowrap; }
+
+.zoom-controls button {
+  border: none;
+  background: #f5eee8;
+}
+
+.zoom-controls button:hover { background: #ebdfd3; }
+
+.save-status {
+  padding-right: 4px;
+  color: #7f9b7a;
+  font-size: 12px;
+}
+
+.floor-toolbar .toolbar-left button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  background: #f5eee8;
+  color: #756556;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.floor-toolbar .toolbar-left button:hover:not(:disabled) { background: #ebdfd3; }
+.floor-toolbar .toolbar-left button:disabled { opacity: 0.4; cursor: not-allowed; }

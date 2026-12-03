@@ -107,24 +107,13 @@
           <div class="floor-actions">
 
             <div class="action-group">
-              <span class="action-group-label">① 先分桌（男方／女方 → 桌群組 → 一鍵安排）</span>
+              <span class="action-group-label">① 先排場地（加桌 → 舞台入口 → 拖曳微調）</span>
 
-              <button id="seatWizardButton" type="button">
-                ① 依親友分桌
-              </button>
-
-            </div>
-
-            <div class="action-group">
-              <span class="action-group-label">② 再排場地（加桌 → 整齊排列 → 舞台入口）</span>
-
-              <button id="addTableButton" type="button">
-                ＋ 新增圓桌
-              </button>
-
-              <button id="tidyTablesButton" type="button">
-                🧹 整齊排列桌次
-              </button>
+              <span class="add-table-group">
+                <input type="number" id="addTableCount" min="1" max="60" value="1"
+                       aria-label="一次新增幾桌" title="一次新增幾桌">
+                <button id="addTableButton" type="button">＋ 新增圓桌</button>
+              </span>
 
               <button id="addStageButton" type="button">
                 ＋ 新增舞台
@@ -137,6 +126,15 @@
               <button id="addAisleButton" type="button">
                 ＋ 新增通道
               </button>
+            </div>
+
+            <div class="action-group">
+              <span class="action-group-label">② 再依親友入座（選男方／女方 → 朋友・同事・長輩 → 指定第幾桌）</span>
+
+              <button id="seatWizardButton" type="button">
+                ② 依親友分桌
+              </button>
+
             </div>
 
             <div class="action-group">
@@ -165,57 +163,25 @@
       刪除選取物件
     </button>
 
-    可拖曳調整位置（碰到其他物件會自動移到旁邊的空位）
+    拖曳可調整位置
   </span>
 
   <div class="zoom-controls">
 
-    <span id="saveStatus" class="save-status">
-      尚未儲存
-    </span>
-
-    <button id="saveFloorButton" type="button">
-      儲存配置
-    </button>
+    <span id="saveStatus" class="save-status">✓ 已自動儲存</span>
 
     <button id="zoomOut" type="button">－</button>
     <span id="zoomLevel">100%</span>
     <button id="zoomIn" type="button">＋</button>
     <button id="zoomFit" type="button">符合畫面</button>
-    <button id="zoomReset" type="button">100%</button>
 
   </div>
 
 </div>
 
 
-          <div class="group-move" id="groupMove">
-            <strong>整組移動</strong>
-
-            <select id="groupMoveScope" aria-label="要移動的範圍">
-              <option value="tables">全部桌子</option>
-              <option value="all">全部物件（含舞台、入口、通道）</option>
-            </select>
-
-            <select id="groupMoveStep" aria-label="每次移動距離">
-              <option value="10">10 px</option>
-              <option value="30">30 px</option>
-              <option value="50" selected>50 px</option>
-              <option value="100">100 px</option>
-            </select>
-
-            <span class="group-move-pad">
-              <button type="button" data-dx="-1" data-dy="0" title="往左">←</button>
-              <button type="button" data-dx="0" data-dy="-1" title="往上">↑</button>
-              <button type="button" data-dx="0" data-dy="1" title="往下">↓</button>
-              <button type="button" data-dx="1" data-dy="0" title="往右">→</button>
-            </span>
-
-            <small>整組一起動，桌子之間的距離不變；可按「復原」</small>
-          </div>
-
           
-<div class="aisle-controls" id="aisleControls" hidden>
+          <div class="aisle-controls" id="aisleControls" hidden>
 
   <label for="aisleLength">
     通道長度
@@ -245,7 +211,7 @@
 
               <div class="floor-empty">
                 <p>婚宴場地</p>
-                <span>新增圓桌，開始安排賓客</span>
+                <span>先新增圓桌、舞台與入口，排好場地後再安排賓客</span>
               </div>
 
             </div>
